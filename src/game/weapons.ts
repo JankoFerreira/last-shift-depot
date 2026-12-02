@@ -164,7 +164,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     kickRot: 5,
     sound: 'shotRifle',
     sightY: 0.101,
-    adsZ: -0.32,
+    adsZ: -0.36,
     vmScale: 0.52,
     hip: [0.15, -0.135, -0.46],
     muzzle: [0, 0.035, -0.6],
@@ -415,11 +415,10 @@ export function buildRifle(): WeaponModel {
   for (let i = 0; i < 3; i++) B(0.026, 0.006, 0.008, m.polymer, 0, 0.042, -0.57 - i * 0.014, g);
   // holo sight
   B(0.034, 0.014, 0.06, m.dark, 0, 0.072, -0.03, g);
-  B(0.04, 0.05, 0.006, m.polymer, 0, 0.098, -0.055, g).scale.set(1, 1, 1);
   const frameMat = m.polymer;
-  B(0.004, 0.044, 0.05, frameMat, -0.019, 0.1, -0.03, g);
-  B(0.004, 0.044, 0.05, frameMat, 0.019, 0.1, -0.03, g);
-  B(0.042, 0.005, 0.05, frameMat, 0, 0.123, -0.03, g);
+  B(0.003, 0.044, 0.05, frameMat, -0.021, 0.1, -0.03, g);
+  B(0.003, 0.044, 0.05, frameMat, 0.021, 0.1, -0.03, g);
+  B(0.045, 0.004, 0.05, frameMat, 0, 0.123, -0.03, g);
   const ret = new THREE.Group();
   ret.position.set(0, 0.101, -0.041);
   const retMat = new THREE.MeshBasicMaterial({ color: 0xff3040 });
