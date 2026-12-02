@@ -1,0 +1,507 @@
+import * as THREE from 'three';
+
+export type WeaponId = 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'marksman';
+export type FireMode = 'semi' | 'auto' | 'pump' | 'bolt';
+export type ShotSound = 'shotPistol' | 'shotSmg' | 'shotShotgun' | 'shotRifle' | 'shotMarksman';
+
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  model: string; // designation
+  role: string;
+  blurb: string;
+  mode: FireMode;
+  magSize: number;
+  rpm: number;
+  damage: number;
+  pellets: number;
+  hipSpread: number; // radians
+  adsSpread: number;
+  moveSpread: number; // added when moving at full speed
+  bloom: number; // added per shot, decays
+  range: number;
+  reloadTime: number;
+  adsFov: number;
+  adsMoveMul: number;
+  scope: boolean;
+  recoilPitch: number; // camera kick impulse
+  recoilYaw: number;
+  kickZ: number; // viewmodel kick
+  kickRot: number;
+  sound: ShotSound;
+  sightY: number; // height of the sight line in model space
+  adsZ: number; // how close the gun comes in ADS
+  vmScale: number;
+  hip: [number, number, number];
+  muzzle: [number, number, number];
+  flashScale: number;
+  stats: { damage: number; rate: number; range: number; control: number }; // 0..10 for the UI
+}
+
+export const WEAPONS: Record<WeaponId, WeaponDef> = {
+  pistol: {
+    id: 'pistol',
+    name: 'Nightjar',
+    model: 'P-12',
+    role: 'Sidearm',
+    blurb: 'Crisp, accurate semi-auto. Always with you.',
+    mode: 'semi',
+    magSize: 12,
+    rpm: 600,
+    damage: 34,
+    pellets: 1,
+    hipSpread: 0.006,
+    adsSpread: 0.001,
+    moveSpread: 0.012,
+    bloom: 0.006,
+    range: 150,
+    reloadTime: 1.3,
+    adsFov: 60,
+    adsMoveMul: 0.8,
+    scope: false,
+    recoilPitch: 1.25,
+    recoilYaw: 0.25,
+    kickZ: 1.6,
+    kickRot: 13,
+    sound: 'shotPistol',
+    sightY: 0.044,
+    adsZ: -0.34,
+    vmScale: 0.85,
+    hip: [0.13, -0.125, -0.4],
+    muzzle: [0, 0.024, -0.14],
+    flashScale: 1,
+    stats: { damage: 4, rate: 4, range: 6, control: 8 },
+  },
+  smg: {
+    id: 'smg',
+    name: 'Hornet',
+    model: 'VX-9',
+    role: 'SMG',
+    blurb: 'Full-auto bullet hose. Shreds rushers up close.',
+    mode: 'auto',
+    magSize: 32,
+    rpm: 900,
+    damage: 17,
+    pellets: 1,
+    hipSpread: 0.03,
+    adsSpread: 0.012,
+    moveSpread: 0.01,
+    bloom: 0.004,
+    range: 90,
+    reloadTime: 1.7,
+    adsFov: 58,
+    adsMoveMul: 0.85,
+    scope: false,
+    recoilPitch: 0.42,
+    recoilYaw: 0.35,
+    kickZ: 0.55,
+    kickRot: 4,
+    sound: 'shotSmg',
+    sightY: 0.083,
+    adsZ: -0.33,
+    vmScale: 0.6,
+    hip: [0.14, -0.13, -0.44],
+    muzzle: [0, 0.03, -0.33],
+    flashScale: 0.8,
+    stats: { damage: 3, rate: 10, range: 4, control: 6 },
+  },
+  shotgun: {
+    id: 'shotgun',
+    name: 'Breacher',
+    model: 'M-88',
+    role: 'Shotgun',
+    blurb: 'Pump-action, ten pellets. Deletes anything within ten metres.',
+    mode: 'pump',
+    magSize: 6,
+    rpm: 72,
+    damage: 15,
+    pellets: 10,
+    hipSpread: 0.075,
+    adsSpread: 0.055,
+    moveSpread: 0.01,
+    bloom: 0,
+    range: 45,
+    reloadTime: 2.2,
+    adsFov: 64,
+    adsMoveMul: 0.85,
+    scope: false,
+    recoilPitch: 3.2,
+    recoilYaw: 0.6,
+    kickZ: 3.2,
+    kickRot: 24,
+    sound: 'shotShotgun',
+    sightY: 0.05,
+    adsZ: -0.37,
+    vmScale: 0.52,
+    hip: [0.15, -0.13, -0.46],
+    muzzle: [0, 0.028, -0.62],
+    flashScale: 1.7,
+    stats: { damage: 10, rate: 2, range: 3, control: 4 },
+  },
+  rifle: {
+    id: 'rifle',
+    name: 'Vanguard',
+    model: 'AR-7',
+    role: 'Assault rifle',
+    blurb: 'Full-auto with a holo sight. Hits hard at any range.',
+    mode: 'auto',
+    magSize: 30,
+    rpm: 640,
+    damage: 27,
+    pellets: 1,
+    hipSpread: 0.02,
+    adsSpread: 0.002,
+    moveSpread: 0.012,
+    bloom: 0.003,
+    range: 160,
+    reloadTime: 2.0,
+    adsFov: 50,
+    adsMoveMul: 0.75,
+    scope: false,
+    recoilPitch: 0.6,
+    recoilYaw: 0.3,
+    kickZ: 0.8,
+    kickRot: 5,
+    sound: 'shotRifle',
+    sightY: 0.101,
+    adsZ: -0.32,
+    vmScale: 0.52,
+    hip: [0.15, -0.135, -0.46],
+    muzzle: [0, 0.035, -0.6],
+    flashScale: 1.1,
+    stats: { damage: 6, rate: 7, range: 8, control: 7 },
+  },
+  marksman: {
+    id: 'marksman',
+    name: 'Longshot',
+    model: 'LR-50',
+    role: 'Marksman rifle',
+    blurb: 'Scoped bolt-action. One shot drops a robot with a headshot.',
+    mode: 'bolt',
+    magSize: 6,
+    rpm: 55,
+    damage: 130,
+    pellets: 1,
+    hipSpread: 0.045,
+    adsSpread: 0,
+    moveSpread: 0.03,
+    bloom: 0,
+    range: 300,
+    reloadTime: 2.4,
+    adsFov: 22,
+    adsMoveMul: 0.6,
+    scope: true,
+    recoilPitch: 3.8,
+    recoilYaw: 0.4,
+    kickZ: 2.6,
+    kickRot: 18,
+    sound: 'shotMarksman',
+    sightY: 0.088,
+    adsZ: -0.3,
+    vmScale: 0.48,
+    hip: [0.15, -0.13, -0.47],
+    muzzle: [0, 0.03, -0.82],
+    flashScale: 1.6,
+    stats: { damage: 10, rate: 1, range: 10, control: 5 },
+  },
+};
+
+export const PRIMARIES: WeaponId[] = ['smg', 'shotgun', 'rifle', 'marksman'];
+
+// ---------------------------------------------------------------- models
+
+export interface WeaponModel {
+  group: THREE.Group;
+  action: THREE.Object3D; // slide / bolt / pump that moves when firing
+  mag: THREE.Object3D | null;
+  flashAnchor: THREE.Object3D;
+  extra?: THREE.Object3D; // bolt handle for the marksman
+  reticle?: THREE.Mesh;
+}
+
+interface Mats {
+  steel: THREE.MeshStandardMaterial;
+  dark: THREE.MeshStandardMaterial;
+  polymer: THREE.MeshStandardMaterial;
+  glove: THREE.MeshStandardMaterial;
+  sleeve: THREE.MeshStandardMaterial;
+  bright: THREE.MeshStandardMaterial;
+}
+
+function mats(accent: number, frame = 0x2a2c30, metal = 0x50565e): Mats & { accent: THREE.MeshStandardMaterial; frame: THREE.MeshStandardMaterial } {
+  return {
+    steel: new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 1, roughness: 0.25 }),
+    dark: new THREE.MeshStandardMaterial({ color: metal, metalness: 0.8, roughness: 0.32 }),
+    polymer: new THREE.MeshStandardMaterial({ color: frame, metalness: 0.15, roughness: 0.6 }),
+    frame: new THREE.MeshStandardMaterial({ color: frame, metalness: 0.2, roughness: 0.55 }),
+    glove: new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.8 }),
+    sleeve: new THREE.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.9 }),
+    accent: new THREE.MeshStandardMaterial({ color: 0x111111, emissive: accent, emissiveIntensity: 2.2, roughness: 0.4 }),
+    bright: new THREE.MeshStandardMaterial({ color: 0xc9ccd1, metalness: 0.9, roughness: 0.2 }),
+  };
+}
+
+function B(w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, p: THREE.Object3D, rx = 0, ry = 0, rz = 0) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  mesh.position.set(x, y, z);
+  mesh.rotation.set(rx, ry, rz);
+  p.add(mesh);
+  return mesh;
+}
+function C(r: number, len: number, m: THREE.Material, x: number, y: number, z: number, p: THREE.Object3D, seg = 14, r2?: number) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r2 ?? r, len, seg), m);
+  mesh.rotation.x = Math.PI / 2;
+  mesh.position.set(x, y, z);
+  p.add(mesh);
+  return mesh;
+}
+
+function rightHand(m: Mats, parent: THREE.Object3D, gripY: number, gripZ: number, gripTilt = 0.3) {
+  const grip = new THREE.Group();
+  grip.position.set(0, gripY, gripZ);
+  grip.rotation.x = gripTilt;
+  parent.add(grip);
+  B(0.05, 0.075, 0.06, m.glove, 0.006, -0.045, 0.012, grip);
+  B(0.016, 0.02, 0.05, m.glove, -0.02, -0.01, -0.025, grip);
+  B(0.02, 0.02, 0.06, m.glove, 0.018, 0.004, -0.02, grip);
+  const arm = B(0.07, 0.07, 0.34, m.sleeve, 0.02, -0.08, 0.2, grip);
+  arm.rotation.x = -0.35;
+  B(0.074, 0.03, 0.03, m.glove, 0.02, -0.058, 0.04, grip);
+  return grip;
+}
+
+function leftHand(m: Mats, parent: THREE.Object3D, y: number, z: number) {
+  const g = new THREE.Group();
+  g.position.set(0, y, z);
+  parent.add(g);
+  B(0.06, 0.05, 0.07, m.glove, -0.012, -0.012, 0, g);
+  B(0.05, 0.016, 0.06, m.glove, 0.018, 0.018, -0.005, g); // fingers wrapping over
+  const arm = B(0.055, 0.055, 0.3, m.sleeve, -0.06, -0.08, 0.15, g, -0.35, -0.5, 0);
+  void arm;
+  return g;
+}
+
+function flash(parent: THREE.Object3D, pos: [number, number, number]) {
+  const a = new THREE.Object3D();
+  a.position.set(pos[0], pos[1], pos[2]);
+  parent.add(a);
+  return a;
+}
+
+export function buildPistol(): WeaponModel {
+  const m = mats(0xd8a032, 0x2a2c30, 0x5a6068);
+  const g = new THREE.Group();
+  const slide = new THREE.Group();
+  g.add(slide);
+  B(0.028, 0.032, 0.195, m.dark, 0, 0.022, -0.02, slide);
+  for (let i = 0; i < 6; i++) B(0.0285, 0.024, 0.003, m.frame, 0, 0.024, 0.055 + i * 0.006, slide);
+  B(0.002, 0.012, 0.03, m.steel, 0.014, 0.028, -0.02, slide);
+  B(0.006, 0.008, 0.006, m.dark, 0, 0.042, -0.11, slide);
+  const dot = new THREE.MeshBasicMaterial({ color: 0x5dff7a });
+  B(0.002, 0.002, 0.002, dot, 0, 0.044, -0.107, slide);
+  B(0.02, 0.008, 0.008, m.dark, 0, 0.042, 0.068, slide);
+  B(0.002, 0.002, 0.002, dot, -0.006, 0.044, 0.064, slide);
+  B(0.002, 0.002, 0.002, dot, 0.006, 0.044, 0.064, slide);
+  C(0.0075, 0.02, m.steel, 0, 0.024, -0.12, g);
+  B(0.025, 0.02, 0.17, m.frame, 0, -0.004, -0.015, g);
+  B(0.025, 0.008, 0.04, m.frame, 0, -0.016, -0.08, g);
+  B(0.026, 0.003, 0.17, m.accent, 0, 0.006, -0.015, g);
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0035, 6, 16, Math.PI), m.frame);
+  guard.rotation.set(0, Math.PI / 2, Math.PI);
+  guard.position.set(0, -0.016, -0.005);
+  g.add(guard);
+  const grip = rightHand(m, g, -0.012, 0.045);
+  B(0.03, 0.105, 0.045, m.frame, 0, -0.05, 0, grip);
+  for (let i = 0; i < 5; i++) B(0.031, 0.004, 0.044, m.dark, 0, -0.02 - i * 0.016, 0, grip);
+  const mag = new THREE.Group();
+  grip.add(mag);
+  B(0.022, 0.1, 0.034, m.steel, 0, -0.05, 0.002, mag);
+  B(0.032, 0.012, 0.048, m.frame, 0, -0.106, 0.002, mag);
+  return { group: g, action: slide, mag, flashAnchor: flash(g, WEAPONS.pistol.muzzle) };
+}
+
+export function buildSmg(): WeaponModel {
+  const m = mats(0xffa21a, 0x23262b, 0x3d434b);
+  const g = new THREE.Group();
+  // receiver
+  B(0.046, 0.06, 0.25, m.polymer, 0, 0.02, -0.06, g);
+  B(0.048, 0.012, 0.25, m.dark, 0, 0.056, -0.06, g); // top rail
+  for (let i = 0; i < 9; i++) B(0.05, 0.006, 0.008, m.dark, 0, 0.065, -0.17 + i * 0.026, g);
+  B(0.047, 0.004, 0.2, m.accent, 0, 0.0, -0.06, g); // amber stripe
+  // shroud + suppressor
+  C(0.02, 0.1, m.dark, 0, 0.026, -0.23, g, 8);
+  C(0.017, 0.07, m.polymer, 0, 0.026, -0.3, g, 16);
+  // reflex sight
+  B(0.03, 0.012, 0.04, m.dark, 0, 0.068, -0.02, g);
+  B(0.004, 0.026, 0.004, m.dark, -0.014, 0.083, -0.03, g);
+  B(0.004, 0.026, 0.004, m.dark, 0.014, 0.083, -0.03, g);
+  B(0.032, 0.004, 0.004, m.dark, 0, 0.097, -0.03, g);
+  const ret = new THREE.Mesh(new THREE.CircleGeometry(0.0016, 10), new THREE.MeshBasicMaterial({ color: 0xffb020 }));
+  ret.position.set(0, 0.083, -0.031);
+  g.add(ret);
+  // charging handle (moves)
+  const action = new THREE.Group();
+  g.add(action);
+  B(0.012, 0.012, 0.03, m.steel, -0.03, 0.04, -0.02, action);
+  // foregrip
+  B(0.022, 0.06, 0.026, m.polymer, 0, -0.03, -0.17, g);
+  // magazine (straight, ahead of grip)
+  const mag = new THREE.Group();
+  mag.position.set(0, -0.01, -0.07);
+  mag.rotation.x = 0.12;
+  g.add(mag);
+  B(0.022, 0.15, 0.03, m.dark, 0, -0.075, 0, mag);
+  B(0.026, 0.012, 0.036, m.accent, 0, -0.152, 0, mag);
+  // grip + hand
+  const grip = rightHand(m, g, -0.006, 0.03, 0.25);
+  B(0.03, 0.09, 0.04, m.polymer, 0, -0.045, 0, grip);
+  // wire stock
+  B(0.006, 0.006, 0.12, m.steel, -0.018, 0.03, 0.13, g);
+  B(0.006, 0.006, 0.12, m.steel, 0.018, 0.03, 0.13, g);
+  B(0.044, 0.05, 0.01, m.polymer, 0, 0.02, 0.19, g);
+  leftHand(m, g, -0.04, -0.17);
+  return { group: g, action, mag, flashAnchor: flash(g, WEAPONS.smg.muzzle), reticle: ret };
+}
+
+export function buildShotgun(): WeaponModel {
+  const m = mats(0xff3b2f, 0x2b211b, 0x3a3f46);
+  const wood = new THREE.MeshStandardMaterial({ color: 0x4a2e1a, roughness: 0.5, metalness: 0.1 });
+  const g = new THREE.Group();
+  B(0.05, 0.068, 0.2, m.dark, 0, 0.012, -0.02, g); // receiver
+  B(0.051, 0.004, 0.16, m.bright, 0, 0.0, -0.02, g); // engraved band
+  C(0.015, 0.5, m.dark, 0, 0.03, -0.37, g, 16); // barrel
+  C(0.012, 0.36, m.dark, 0, 0.0, -0.29, g, 12); // mag tube
+  // heat shield with vents
+  B(0.034, 0.014, 0.3, m.polymer, 0, 0.046, -0.36, g);
+  for (let i = 0; i < 6; i++) B(0.036, 0.006, 0.02, m.dark, 0, 0.05, -0.24 - i * 0.045, g);
+  B(0.004, 0.006, 0.004, new THREE.MeshBasicMaterial({ color: 0xff5a3a }), 0, 0.058, -0.6, g); // bead
+  B(0.016, 0.01, 0.01, m.dark, 0, 0.052, 0.06, g); // ghost ring
+  // side saddle with red shells
+  B(0.008, 0.03, 0.09, m.polymer, -0.029, 0.012, -0.02, g);
+  for (let i = 0; i < 4; i++) {
+    const s = C(0.006, 0.05, new THREE.MeshStandardMaterial({ color: 0xc0281e, roughness: 0.5 }), -0.036, 0.012, -0.055 + i * 0.022, g, 8);
+    s.rotation.set(0, 0, 0);
+  }
+  // pump (moves)
+  const pump = new THREE.Group();
+  g.add(pump);
+  B(0.04, 0.036, 0.13, m.polymer, 0, -0.002, -0.27, pump);
+  for (let i = 0; i < 5; i++) B(0.042, 0.004, 0.006, m.dark, 0, -0.002, -0.32 + i * 0.022, pump);
+  leftHand(m, pump, -0.01, -0.27);
+  // grip + stock
+  const grip = rightHand(m, g, -0.01, 0.09, 0.35);
+  B(0.032, 0.09, 0.042, wood, 0, -0.04, 0, grip);
+  const stock = B(0.036, 0.06, 0.24, wood, 0, -0.005, 0.2, g);
+  stock.rotation.x = 0.1;
+  B(0.038, 0.066, 0.02, m.polymer, 0, -0.018, 0.32, g);
+  return { group: g, action: pump, mag: null, flashAnchor: flash(g, WEAPONS.shotgun.muzzle) };
+}
+
+export function buildRifle(): WeaponModel {
+  const m = mats(0x2bd9d0, 0x2c2f33, 0x464c54);
+  const tan = new THREE.MeshStandardMaterial({ color: 0x8a7a5c, roughness: 0.6, metalness: 0.1 });
+  const g = new THREE.Group();
+  B(0.044, 0.05, 0.26, m.dark, 0, 0.03, -0.05, g); // upper
+  B(0.04, 0.045, 0.18, tan, 0, -0.012, -0.02, g); // lower
+  B(0.046, 0.01, 0.42, m.dark, 0, 0.06, -0.15, g); // rail
+  for (let i = 0; i < 16; i++) B(0.05, 0.006, 0.01, m.dark, 0, 0.068, -0.34 + i * 0.026, g);
+  B(0.045, 0.003, 0.2, m.accent, 0.0, 0.006, -0.05, g); // teal line
+  // octagonal handguard
+  const hg = C(0.03, 0.28, tan, 0, 0.03, -0.32, g, 8);
+  hg.rotation.y = Math.PI / 8;
+  for (let i = 0; i < 4; i++) B(0.064, 0.008, 0.024, m.dark, 0, 0.03, -0.24 - i * 0.055, g);
+  C(0.009, 0.12, m.dark, 0, 0.03, -0.51, g, 10); // barrel
+  B(0.024, 0.024, 0.06, m.dark, 0, 0.03, -0.585, g); // muzzle brake
+  for (let i = 0; i < 3; i++) B(0.026, 0.006, 0.008, m.polymer, 0, 0.042, -0.57 - i * 0.014, g);
+  // holo sight
+  B(0.034, 0.014, 0.06, m.dark, 0, 0.072, -0.03, g);
+  B(0.04, 0.05, 0.006, m.polymer, 0, 0.098, -0.055, g).scale.set(1, 1, 1);
+  const frameMat = m.polymer;
+  B(0.004, 0.044, 0.05, frameMat, -0.019, 0.1, -0.03, g);
+  B(0.004, 0.044, 0.05, frameMat, 0.019, 0.1, -0.03, g);
+  B(0.042, 0.005, 0.05, frameMat, 0, 0.123, -0.03, g);
+  const ret = new THREE.Group();
+  ret.position.set(0, 0.101, -0.041);
+  const retMat = new THREE.MeshBasicMaterial({ color: 0xff3040 });
+  ret.add(new THREE.Mesh(new THREE.CircleGeometry(0.0012, 10), retMat));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.0085, 0.0095, 32), retMat);
+  ret.add(ring);
+  g.add(ret);
+  // bolt carrier visible in ejection port (moves)
+  const action = new THREE.Group();
+  g.add(action);
+  B(0.004, 0.016, 0.04, m.bright, 0.023, 0.032, -0.03, action);
+  B(0.014, 0.01, 0.016, m.steel, 0, 0.06, 0.07, action); // charging handle
+  // curved mag
+  const mag = new THREE.Group();
+  mag.position.set(0, -0.03, -0.06);
+  g.add(mag);
+  B(0.026, 0.09, 0.05, m.polymer, 0, -0.045, 0, mag, 0.1);
+  B(0.026, 0.08, 0.048, m.polymer, 0, -0.12, -0.015, mag, 0.3);
+  B(0.028, 0.012, 0.05, m.accent, 0, -0.16, -0.03, mag, 0.3);
+  // grip, stock
+  const grip = rightHand(m, g, -0.03, 0.06, 0.3);
+  B(0.03, 0.09, 0.04, m.polymer, 0, -0.045, 0, grip);
+  B(0.03, 0.03, 0.12, m.dark, 0, 0.03, 0.14, g); // buffer tube
+  B(0.04, 0.07, 0.11, tan, 0, 0.012, 0.22, g);
+  B(0.042, 0.08, 0.016, m.polymer, 0, 0.008, 0.28, g);
+  leftHand(m, g, 0.005, -0.33);
+  return { group: g, action, mag, flashAnchor: flash(g, WEAPONS.rifle.muzzle), reticle: ring as unknown as THREE.Mesh };
+}
+
+export function buildMarksman(): WeaponModel {
+  const m = mats(0x6ad1ff, 0x3b3f2c, 0x2e3236);
+  const olive = new THREE.MeshStandardMaterial({ color: 0x4c5238, roughness: 0.65, metalness: 0.1 });
+  const g = new THREE.Group();
+  B(0.048, 0.06, 0.3, m.dark, 0, 0.02, -0.04, g); // receiver
+  C(0.012, 0.55, m.dark, 0, 0.028, -0.45, g, 16); // barrel
+  for (let i = 0; i < 6; i++) B(0.026, 0.003, 0.05, m.polymer, 0, 0.04, -0.3 - i * 0.07, g); // flutes
+  C(0.022, 0.12, m.dark, 0, 0.028, -0.76, g, 16); // suppressor
+  B(0.046, 0.04, 0.4, olive, 0, -0.005, -0.28, g); // chassis forend
+  // scope
+  C(0.019, 0.26, m.dark, 0, 0.088, -0.04, g, 20);
+  C(0.026, 0.07, m.dark, 0, 0.088, -0.2, g, 20, 0.019); // objective bell
+  C(0.023, 0.05, m.dark, 0, 0.088, 0.11, g, 20); // eyepiece
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 24), new THREE.MeshStandardMaterial({ color: 0x0a1a2a, emissive: 0x2a8fff, emissiveIntensity: 0.6, metalness: 0.9, roughness: 0.05 }));
+  lens.position.set(0, 0.088, -0.236);
+  lens.rotation.y = Math.PI;
+  g.add(lens);
+  C(0.009, 0.03, m.steel, 0, 0.115, -0.04, g, 12).rotation.set(0, 0, 0); // elevation turret
+  const wt = C(0.009, 0.03, m.steel, 0.026, 0.088, -0.04, g, 12);
+  wt.rotation.set(0, 0, Math.PI / 2);
+  B(0.012, 0.03, 0.012, m.dark, 0, 0.065, -0.12, g); // mounts
+  B(0.012, 0.03, 0.012, m.dark, 0, 0.065, 0.04, g);
+  B(0.047, 0.002, 0.25, m.accent, 0, 0.051, -0.04, g);
+  // bolt handle (cycles after each shot)
+  const action = new THREE.Group();
+  action.position.set(0.026, 0.03, 0.06);
+  g.add(action);
+  B(0.04, 0.008, 0.008, m.steel, 0.02, 0, 0, action);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.01, 10, 8), m.steel);
+  knob.position.set(0.042, -0.004, 0);
+  action.add(knob);
+  // box mag
+  const mag = new THREE.Group();
+  mag.position.set(0, -0.02, -0.03);
+  g.add(mag);
+  B(0.03, 0.07, 0.06, m.polymer, 0, -0.035, 0, mag);
+  // grip + stock with cheek riser
+  const grip = rightHand(m, g, -0.02, 0.1, 0.3);
+  B(0.03, 0.09, 0.042, olive, 0, -0.045, 0, grip);
+  B(0.04, 0.07, 0.26, olive, 0, 0.0, 0.26, g);
+  B(0.03, 0.022, 0.12, m.polymer, 0, 0.045, 0.24, g);
+  B(0.042, 0.09, 0.018, m.polymer, 0, -0.005, 0.395, g);
+  // folded bipod
+  B(0.006, 0.006, 0.16, m.steel, -0.012, -0.03, -0.45, g);
+  B(0.006, 0.006, 0.16, m.steel, 0.012, -0.03, -0.45, g);
+  leftHand(m, g, -0.02, -0.3);
+  return { group: g, action, mag, flashAnchor: flash(g, WEAPONS.marksman.muzzle), extra: action };
+}
+
+export const MODEL_BUILDERS: Record<WeaponId, () => WeaponModel> = {
+  pistol: buildPistol,
+  smg: buildSmg,
+  shotgun: buildShotgun,
+  rifle: buildRifle,
+  marksman: buildMarksman,
+};

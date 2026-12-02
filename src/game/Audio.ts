@@ -4,7 +4,24 @@ import * as THREE from 'three';
 // no downloads). A short generated impulse response gives the depot some space.
 
 type BufName =
-  | 'shot'
+  | 'shotPistol'
+  | 'shotSmg'
+  | 'shotShotgun'
+  | 'shotRifle'
+  | 'shotMarksman'
+  | 'pump'
+  | 'bolt'
+  | 'switch'
+  | 'grenadeBoom'
+  | 'grenadeBounce'
+  | 'pin'
+  | 'robotStep'
+  | 'laserCharge'
+  | 'boltZap'
+  | 'boltHit'
+  | 'robotDie'
+  | 'headshot'
+  | 'pickupAmmo'
   | 'dry'
   | 'magOut'
   | 'magIn'
@@ -137,23 +154,28 @@ export class AudioEngine {
       };
     };
 
-    // ---- Pistol shot: sharp crack + body + low thump + short tail
-    {
-      const f1 = lp(0.35);
-      const f2 = lp(0.06);
+    // ---- Gunshots: crack + filtered body + pitch-dropping thump + depot tail, tuned per weapon
+    const shot = (name: BufName, o: { len: number; crack: number; bodyA: number; bodyDecay: number; thumpF: number; thumpDecay: number; thump: number; tail: number; tailDecay: number; tailA: number; mech: number }) => {
+      const f1 = lp(o.bodyA);
+      const f2 = lp(o.tailA);
       const h = hp(0.97);
       let ph = 0;
-      this.make('shot', 0.55, (t, _i, sr) => {
-        const crack = t < 0.004 ? rnd() * (1 - t / 0.004) : 0;
-        const body = h(f1(rnd())) * Math.exp(-t * 38) * 0.9;
-        const freq = 160 * Math.exp(-t * 18) + 45;
+      this.make(name, o.len, (t, _i, sr) => {
+        const crack = t < o.crack ? rnd() * (1 - t / o.crack) : 0;
+        const body = h(f1(rnd())) * Math.exp(-t * o.bodyDecay) * 0.9;
+        const freq = o.thumpF * Math.exp(-t * 18) + 40;
         ph += (TAU * freq) / sr;
-        const thump = Math.sin(ph) * Math.exp(-t * 22) * 1.1;
-        const tail = f2(rnd()) * Math.exp(-t * 7) * 1.6;
-        const mech = t > 0.012 && t < 0.03 ? Math.sin(TAU * 3200 * t) * Math.exp(-(t - 0.012) * 300) * 0.25 : 0;
+        const thump = Math.sin(ph) * Math.exp(-t * o.thumpDecay) * o.thump;
+        const tail = f2(rnd()) * Math.exp(-t * o.tailDecay) * o.tail;
+        const mech = t > 0.012 && t < 0.03 ? Math.sin(TAU * 3200 * t) * Math.exp(-(t - 0.012) * 300) * o.mech : 0;
         return crack * 1.4 + body + thump + tail + mech;
       });
-    }
+    };
+    shot('shotPistol', { len: 0.55, crack: 0.004, bodyA: 0.35, bodyDecay: 38, thumpF: 160, thumpDecay: 22, thump: 1.1, tail: 1.6, tailDecay: 7, tailA: 0.06, mech: 0.25 });
+    shot('shotSmg', { len: 0.3, crack: 0.003, bodyA: 0.45, bodyDecay: 60, thumpF: 190, thumpDecay: 40, thump: 0.8, tail: 0.9, tailDecay: 14, tailA: 0.08, mech: 0.35 });
+    shot('shotShotgun', { len: 1.0, crack: 0.008, bodyA: 0.18, bodyDecay: 18, thumpF: 110, thumpDecay: 9, thump: 1.8, tail: 2.4, tailDecay: 4, tailA: 0.04, mech: 0.1 });
+    shot('shotRifle', { len: 0.6, crack: 0.003, bodyA: 0.5, bodyDecay: 30, thumpF: 140, thumpDecay: 20, thump: 1.2, tail: 1.8, tailDecay: 6, tailA: 0.07, mech: 0.2 });
+    shot('shotMarksman', { len: 1.5, crack: 0.005, bodyA: 0.55, bodyDecay: 22, thumpF: 120, thumpDecay: 10, thump: 1.6, tail: 2.6, tailDecay: 2.6, tailA: 0.05, mech: 0.1 });
     const metal = (freqs: number[], decay: number, noiseAmt: number) => (t: number) => {
       let s = 0;
       for (let k = 0; k < freqs.length; k++) s += Math.sin(TAU * freqs[k] * t) / (k + 1);
@@ -227,6 +249,33 @@ export class AudioEngine {
       for (let k = 0; k < 4; k++) if (t > k * 0.1) s += Math.sin(TAU * notes[k] * t) * Math.exp(-(t - k * 0.1) * 4);
       return s * 0.3;
     });
+    this.make('pump', 0.45, (t) => (t < 0.18 ? metal([900, 1700, 2600], 30, 0.8)(t) : 0) + (t > 0.22 ? metal([1300, 2400, 3900], 45, 0.9)(t - 0.22) : 0));
+    this.make('bolt', 0.6, (t) => metal([1500, 2900], 40, 0.6)(t) + (t > 0.18 ? metal([1100, 2300, 3700], 35, 0.7)(t - 0.18) : 0) + (t > 0.36 ? metal([1800, 3300], 60, 0.8)(t - 0.36) : 0));
+    this.make('switch', 0.2, (t) => metal([700, 1600], 40, 0.9)(t) * 0.6 + (t > 0.09 ? metal([2100, 3400], 70, 0.5)(t - 0.09) : 0));
+    this.make('pin', 0.25, (t) => metal([3900, 6100], 50, 0.3)(t) + (t > 0.1 ? metal([2600], 30, 0.2)(t - 0.1) * 0.5 : 0));
+    this.make('grenadeBounce', 0.15, metal([1900, 3300], 60, 0.4));
+    {
+      const f = lp(0.04);
+      const f2 = lp(0.2);
+      let ph = 0;
+      this.make('grenadeBoom', 2.2, (t, _i, sr) => {
+        ph += (TAU * (55 * Math.exp(-t * 2) + 25)) / sr;
+        return f(rnd()) * Math.exp(-t * 2.2) * 3 + f2(rnd()) * Math.exp(-t * 9) * 1.5 + Math.sin(ph) * Math.exp(-t * 3) * 1.6 + (t < 0.02 ? rnd() * 1.5 : 0);
+      });
+    }
+    {
+      const f = lp(0.1);
+      this.make('robotStep', 0.18, (t) => f(rnd()) * Math.exp(-t * 35) * 1.2 + metal([420, 880], 30, 0.2)(t) * 0.5);
+    }
+    this.make('laserCharge', 0.8, (t) => Math.sin(TAU * (500 + t * 1800) * t) * 0.4 * Math.min(1, t * 8) + Math.sign(Math.sin(TAU * 60 * t)) * 0.05);
+    this.make('boltZap', 0.25, (t) => (Math.sign(Math.sin(TAU * (1800 - t * 5000) * t)) * 0.5 + rnd() * 0.3) * Math.exp(-t * 18));
+    this.make('boltHit', 0.15, (t) => rnd() * Math.exp(-t * 40) + Math.sin(TAU * 2400 * t) * Math.exp(-t * 30) * 0.4);
+    {
+      const f = lp(0.08);
+      this.make('robotDie', 1.2, (t) => f(rnd()) * Math.exp(-t * 4) * 2 + Math.sign(Math.sin(TAU * (400 - t * 300) * t)) * Math.exp(-t * 3) * 0.3 + metal([310, 740], 6, 0.3)(t) * 0.5);
+    }
+    this.make('headshot', 0.18, (t) => (Math.sin(TAU * 2600 * t) * 0.7 + Math.sin(TAU * 5200 * t) * 0.3) * Math.exp(-t * 28) + (t > 0.05 ? Math.sin(TAU * 3400 * t) * Math.exp(-(t - 0.05) * 30) * 0.5 : 0));
+    this.make('pickupAmmo', 0.4, (t) => metal([900, 1800], 20, 0.4)(t) * 0.7 + (t > 0.12 ? Math.sin(TAU * 1320 * t) * Math.exp(-(t - 0.12) * 10) * 0.5 : 0));
     {
       const f1 = lp(0.25);
       const h = hp(0.9);

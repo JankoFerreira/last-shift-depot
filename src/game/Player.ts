@@ -18,12 +18,17 @@ export const PLAYER = {
   stepUp: 0.45,
   airMantle: 0.6,
   maxHealth: 100,
+  crouchHeight: 1.15,
+  crouchEye: 1.0,
+  crouchSpeed: 3.4,
+  slideSpeed: 11.5,
 };
 
 export interface PlayerEvents {
   onLand?: (impact: number) => void;
   onStep?: () => void;
   onJump?: () => void;
+  onSlide?: () => void;
 }
 
 export class Player {
@@ -47,6 +52,16 @@ export class Player {
   private wasGrounded = false;
   private fallSpeed = 0;
   events: PlayerEvents = {};
+  crouched = false;
+  crouchT = 0; // smoothed 0..1 for the camera
+  slideT = 0;
+  height = PLAYER.height;
+  speedMul = 1;
+  private crouchWas = false;
+
+  get eyeY() {
+    return this.pos.y + THREE.MathUtils.lerp(PLAYER.eye, PLAYER.crouchEye, this.crouchT);
+  }
 
   reset(start: THREE.Vector3, yaw = 0) {
     this.pos.copy(start);
@@ -57,6 +72,10 @@ export class Player {
     this.recoilPitch = this.recoilVel = this.shakeRoll = this.eyeOffset = 0;
     this.grounded = true;
     this.wasGrounded = true;
+    this.crouched = false;
+    this.crouchT = 0;
+    this.slideT = 0;
+    this.height = PLAYER.height;
   }
 
   look(input: Input) {
@@ -65,8 +84,36 @@ export class Player {
     this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch));
   }
 
-  update(dt: number, input: Input, colliders: Collider[]) {
+  update(dt: number, input: Input, colliders: Collider[], crouchHeld = false) {
     if (input.jumpPressed) this.jumpBufT = PLAYER.jumpBuffer;
+
+    // --- crouch / slide
+    const crouchPressed = crouchHeld && !this.crouchWas;
+    this.crouchWas = crouchHeld;
+    if (crouchHeld) {
+      if (!this.crouched) {
+        const hs0 = Math.hypot(this.vel.x, this.vel.z);
+        if (crouchPressed && this.grounded && this.sprinting && hs0 > PLAYER.walk) {
+          // sprint + crouch = slide
+          this.slideT = 0.65;
+          const k = PLAYER.slideSpeed / hs0;
+          this.vel.x *= k;
+          this.vel.z *= k;
+          this.events.onSlide?.();
+        }
+        this.crouched = true;
+        this.height = PLAYER.crouchHeight;
+      }
+    } else if (this.crouched) {
+      // stand up only if there's head room
+      if (this.freeAtHeight(this.pos.x, this.pos.y, this.pos.z, PLAYER.height, colliders)) {
+        this.crouched = false;
+        this.height = PLAYER.height;
+        this.slideT = 0;
+      }
+    }
+    this.crouchT += ((this.crouched ? 1 : 0) - this.crouchT) * Math.min(1, dt * 14);
+    this.slideT = Math.max(0, this.slideT - dt);
 
     // --- wish direction
     let fx = 0;
@@ -84,8 +131,10 @@ export class Player {
     const cos = Math.cos(this.yaw);
     const wx = fx * cos + fz * sin;
     const wz = -fx * sin + fz * cos;
-    this.sprinting = (input.down('ShiftLeft') || input.down('ShiftRight')) && fz < 0;
-    const speed = this.sprinting ? PLAYER.sprint : PLAYER.walk;
+    this.sprinting = (input.down('ShiftLeft') || input.down('ShiftRight')) && fz < 0 && !this.crouched && this.speedMul >= 0.99;
+    let speed = (this.sprinting ? PLAYER.sprint : PLAYER.walk) * this.speedMul;
+    if (this.crouched) speed = Math.min(speed, PLAYER.crouchSpeed);
+    const sliding = this.slideT > 0;
 
     // substeps for solid collisions at any framerate
     const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
@@ -95,7 +144,7 @@ export class Player {
       else this.coyoteT -= h;
       this.jumpBufT -= h;
 
-      const accel = this.grounded ? PLAYER.groundAccel : PLAYER.airAccel;
+      const accel = sliding ? 6 : this.grounded ? PLAYER.groundAccel : PLAYER.airAccel;
       const tx = wx * speed;
       const tz = wz * speed;
       if (!this.grounded && len === 0) {
@@ -120,7 +169,12 @@ export class Player {
         }
       }
 
-      if (this.jumpBufT > 0 && this.coyoteT > 0) {
+      if (this.jumpBufT > 0 && this.coyoteT > 0 && this.freeAtHeight(this.pos.x, this.pos.y, this.pos.z, PLAYER.height, colliders)) {
+        if (this.crouched) {
+          this.crouched = false;
+          this.height = PLAYER.height;
+          this.slideT = 0;
+        }
         this.vel.y = PLAYER.jumpVel;
         this.jumpBufT = 0;
         this.coyoteT = 0;
@@ -177,7 +231,13 @@ export class Player {
 
   private overlaps(x: number, y: number, z: number, b: Collider) {
     const r = PLAYER.radius;
-    return x + r > b.min.x && x - r < b.max.x && z + r > b.min.z && z - r < b.max.z && y + PLAYER.height > b.min.y && y < b.max.y;
+    return x + r > b.min.x && x - r < b.max.x && z + r > b.min.z && z - r < b.max.z && y + this.height > b.min.y && y < b.max.y;
+  }
+
+  private freeAtHeight(x: number, y: number, z: number, h: number, colliders: Collider[]) {
+    const r = PLAYER.radius;
+    for (const b of colliders) if (x + r > b.min.x && x - r < b.max.x && z + r > b.min.z && z - r < b.max.z && y + h > b.min.y && y + 0.01 < b.max.y) return false;
+    return true;
   }
 
   private freeAt(x: number, y: number, z: number, colliders: Collider[]) {
@@ -201,7 +261,7 @@ export class Player {
           this.vel.y = 0;
           this.grounded = true;
         } else {
-          p.y = b.min.y - PLAYER.height - eps;
+          p.y = b.min.y - this.height - eps;
           this.vel.y = Math.min(0, this.vel.y);
         }
         continue;
@@ -230,12 +290,14 @@ export class Player {
     const hs = Math.hypot(this.vel.x, this.vel.z);
     const bobAmt = this.grounded ? Math.min(1, hs / PLAYER.sprint) : 0;
     const bobY = Math.sin(this.bobPhase * 2) * 0.035 * bobAmt;
-    cam.position.set(this.pos.x, this.pos.y + PLAYER.eye + this.eyeOffset + bobY + Math.sin(t * 1.3) * 0.004, this.pos.z);
+    const eye = THREE.MathUtils.lerp(PLAYER.eye, PLAYER.crouchEye, this.crouchT);
+    cam.position.set(this.pos.x, this.pos.y + eye + this.eyeOffset + bobY + Math.sin(t * 1.3) * 0.004, this.pos.z);
     cam.rotation.set(this.pitch + this.recoilPitch, this.yaw, this.shakeRoll, 'YXZ');
   }
 
-  kick(amount: number) {
+  kick(amount: number, yaw = 0) {
     this.recoilVel += amount;
+    this.yaw += yaw * 0.004;
   }
 
   hurtShake(dirSign: number) {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Collider, rayBox, raySphere, sphereBoxPush } from './physics';
 import { AudioEngine, HumHandle } from './Audio';
 import { Effects } from './Effects';
-import { ARENA } from './World';
+import type { Difficulty } from './difficulty';
 import { flareTexture } from './textures';
 
 const FLARE = flareTexture();
@@ -21,6 +21,7 @@ export const HEAVY_COLOR = 0xffa21a;
 
 export interface EnemyContext {
   playerPos: THREE.Vector3; // feet
+  playerEyeY: number;
   colliders: Collider[];
   wave: number; // 1-based
   onPlayerHit: (damage: number, from: THREE.Vector3, knock: THREE.Vector3) => void;
@@ -71,12 +72,12 @@ export class Drone {
   speed: number;
   glow: THREE.Sprite;
 
-  constructor(public type: DroneType, wave: number) {
+  constructor(public type: DroneType, wave: number, diff: Difficulty) {
     if (type === 'rusher') {
-      this.hp = this.maxHp = 2;
+      this.hp = this.maxHp = 60 * diff.enemyHp;
       this.radius = 0.42;
       this.hitRadius = 0.55;
-      this.speed = 8.2 + wave * 0.55;
+      this.speed = (8.2 + wave * 0.45) * diff.enemySpeed;
       this.bodyMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 0.8, roughness: 0.3, emissive: 0x000000 });
       this.glowMat = new THREE.MeshStandardMaterial({ color: 0x220008, emissive: RUSHER_COLOR, emissiveIntensity: 3.2 });
       this.eyeMat = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xffd0d0, emissiveIntensity: 5 });
@@ -97,10 +98,10 @@ export class Drone {
       this.group.add(this.glow);
       this.rotors.push(band2);
     } else {
-      this.hp = this.maxHp = 8;
+      this.hp = this.maxHp = 260 * diff.enemyHp;
       this.radius = 0.8;
       this.hitRadius = 0.95;
-      this.speed = 4.4 + wave * 0.25;
+      this.speed = (4.4 + wave * 0.2) * diff.enemySpeed;
       this.bodyMat = new THREE.MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.75, roughness: 0.35, emissive: HEAVY_COLOR, emissiveIntensity: 0 });
       this.glowMat = new THREE.MeshStandardMaterial({ color: 0x331f00, emissive: HEAVY_COLOR, emissiveIntensity: 2.2 });
       this.eyeMat = new THREE.MeshStandardMaterial({ color: 0x221100, emissive: 0xffc860, emissiveIntensity: 4 });
@@ -150,14 +151,14 @@ export class EnemyManager {
   private tmp = new THREE.Vector3();
   private tmp2 = new THREE.Vector3();
 
-  constructor(private scene: THREE.Scene, private audio: AudioEngine, private fx: Effects) {}
+  constructor(private scene: THREE.Scene, private audio: AudioEngine, private fx: Effects, public diff: Difficulty, private half: number) {}
 
   get aliveCount() {
     return this.drones.length;
   }
 
   spawn(type: DroneType, at: THREE.Vector3, entry: THREE.Vector3, wave: number) {
-    const d = new Drone(type, wave);
+    const d = new Drone(type, wave, this.diff);
     d.pos.copy(at);
     d.entry.copy(entry);
     d.group.position.copy(at);
@@ -194,7 +195,7 @@ export class EnemyManager {
     d.hp -= amount * mult;
     d.flashT = 0.07;
     // shove for feedback
-    if (d.type === 'rusher') d.vel.multiplyScalar(0.4);
+    if (d.type === 'rusher') d.vel.multiplyScalar(0.6);
     this.fx.hit(point, d.type === 'rusher' ? RUSHER_COLOR : HEAVY_COLOR);
     if (d.hp <= 0) {
       const counter = d.type === 'heavy' && d.recovering;
@@ -251,7 +252,7 @@ export class EnemyManager {
 
   update(dt: number, ctx: EnemyContext, time: number) {
     const p = ctx.playerPos;
-    const chest = this.tmp.set(p.x, p.y + 1.25, p.z);
+    const chest = this.tmp.set(p.x, ctx.playerEyeY - 0.4, p.z);
     for (const d of [...this.drones]) {
       d.stateT += dt;
       d.cooldown -= dt;
@@ -284,7 +285,7 @@ export class EnemyManager {
           desiredY = chest.y + 0.2 + Math.sin(time * 4 + d.phase) * 0.25;
           accel = 16;
           if (dist < d.radius + 0.55) {
-            ctx.onPlayerHit(10, d.pos.clone(), dirP.clone().multiplyScalar(4));
+            ctx.onPlayerHit(10 * this.diff.enemyDamage, d.pos.clone(), dirP.clone().multiplyScalar(4));
             d.state = 'recoil';
             d.stateT = 0;
             d.vel.copy(dirP).multiplyScalar(-9).setY(3);
@@ -317,7 +318,7 @@ export class EnemyManager {
             this.audio.play('windup', { pos: d.pos, volume: 0.9 });
           }
         } else if (d.state === 'windup') {
-          const dur = Math.max(0.8, 1.1 - ctx.wave * 0.04);
+          const dur = Math.max(0.65, 1.1 - ctx.wave * 0.04 + this.diff.heavyWindup);
           desired.set(0, 0, 0);
           desiredY = d.pos.y;
           accel = 10;
@@ -336,7 +337,7 @@ export class EnemyManager {
           d.vel.copy(d.chargeDir).multiplyScalar(23);
           if (!d.chargeHit && dist < d.radius + 0.5) {
             d.chargeHit = true;
-            ctx.onPlayerHit(28, d.pos.clone(), d.chargeDir.clone().multiplyScalar(9).setY(4));
+            ctx.onPlayerHit(28 * this.diff.enemyDamage, d.pos.clone(), d.chargeDir.clone().multiplyScalar(9).setY(4));
           }
           if (d.stateT > d.chargeTime || d.pos.y < 0.5) this.enterRecover(d, 2.2);
         } else if (d.state === 'recover') {
@@ -386,7 +387,7 @@ export class EnemyManager {
       void collide;
       // stay inside the arena once in
       if (d.state !== 'enter') {
-        const lim = ARENA - 0.8;
+        const lim = this.half - 0.8;
         d.pos.x = Math.max(-lim, Math.min(lim, d.pos.x));
         d.pos.z = Math.max(-lim, Math.min(lim, d.pos.z));
         d.pos.y = Math.min(d.pos.y, 8);
@@ -483,6 +484,23 @@ export class EnemyManager {
       d.bodyMat.emissiveIntensity = 3;
     } else if (d.type === 'rusher') {
       d.bodyMat.emissiveIntensity = 0;
+    }
+  }
+
+  /** Grenade blast: damage + knock back everything in the radius. */
+  blast(center: THREE.Vector3, radius: number, maxDmg: number) {
+    for (const d of [...this.drones]) {
+      const dist = d.pos.distanceTo(center);
+      if (dist > radius) continue;
+      const dmg = maxDmg * (1 - dist / radius) ** 0.7;
+      const push = d.pos.clone().sub(center).normalize().multiplyScalar(14 * (1 - dist / radius));
+      d.vel.add(push);
+      if (d.type === 'heavy' && d.state !== 'recover') {
+        d.state = 'recover';
+        d.stateT = 0;
+        d.recoverDur = 2.0;
+      }
+      this.damage(d, dmg, d.pos.clone());
     }
   }
 

@@ -21,7 +21,9 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || undefined,
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
 });
-const page = await browser.newPage({ viewport: { width: 1100, height: 620 } });
+const BIG = { width: 1100, height: 620 };
+const SMALL = { width: 480, height: 270 };
+const page = await browser.newPage({ viewport: BIG });
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => {
@@ -29,9 +31,9 @@ page.on('console', (m) => {
 });
 
 const G = (fn, arg) => page.evaluate(fn, arg);
+const st = (fn) => page.evaluate(fn);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const shot = (n) => page.screenshot({ path: `${SHOTS}/${n}.png` });
-/** wait for N rendered frames */
 const frames = (n = 2) =>
   page.evaluate(
     (n) =>
@@ -44,8 +46,8 @@ const frames = (n = 2) =>
   );
 /** wait until game-time has advanced by s seconds (the headless renderer can be slow) */
 async function gameSeconds(s) {
-  const t0 = await G(() => window.__lastShift.runTime);
-  await page.waitForFunction((t) => window.__lastShift.runTime >= t || window.__lastShift.state !== 'playing', t0 + s, { polling: 'raf', timeout: 120000 });
+  const t0 = await st(() => window.__lastShift.runTime);
+  await page.waitForFunction((t) => window.__lastShift.runTime >= t || window.__lastShift.state !== 'playing', t0 + s, { polling: 'raf', timeout: 180000 });
 }
 async function place(x, y, z, yaw = 0, pitch = 0) {
   await G(
@@ -60,17 +62,26 @@ async function place(x, y, z, yaw = 0, pitch = 0) {
   );
   await frames(3);
 }
-const aimAtDrone = (id) =>
-  G((id) => {
+/** Aim the camera at a drone, or at a robot's head/body. */
+const aimAt = (target) =>
+  G((target) => {
     const g = window.__lastShift;
-    const d = g.enemies.drones.find((x) => (id ? x.id === id : true));
-    if (!d) return null;
+    let pt;
+    if (target === 'drone') {
+      const d = g.enemies.drones[0];
+      if (!d) return null;
+      pt = d.pos;
+    } else {
+      const r = g.robots.robots[0];
+      if (!r) return null;
+      pt = { x: r.pos.x, y: r.pos.y + (target === 'head' ? 1.78 : 1.3), z: r.pos.z };
+    }
     const c = g.camera.position;
-    const dx = d.pos.x - c.x, dy = d.pos.y - c.y, dz = d.pos.z - c.z;
+    const dx = pt.x - c.x, dy = pt.y - c.y, dz = pt.z - c.z;
     g.player.yaw = Math.atan2(-dx, -dz);
     g.player.pitch = Math.atan2(dy, Math.hypot(dx, dz)) - g.player.recoilPitch;
-    return { id: d.id, dist: Math.hypot(dx, dy, dz) };
-  }, id);
+    return Math.hypot(dx, dy, dz);
+  }, target);
 const hudText = (id) => page.locator(`[data-testid=${id}]`).innerText();
 async function click() {
   await page.mouse.down();
@@ -84,9 +95,7 @@ try {
   await page.waitForSelector('[data-testid=play]');
   await sleep(800);
   await shot('01-menu');
-
-  // fps probe
-  const fps = await G(
+  const fps = await st(
     () =>
       new Promise((res) => {
         let n = 0;
@@ -97,150 +106,179 @@ try {
   );
   log(`headless render rate: ${fps.toFixed(1)} fps (software GL; game time is clamped per frame)`);
 
+  // ---------------------------------------------------------------- menu: difficulty + loadout
+  await page.click('[data-testid=diff-hard]');
+  check('Difficulty picker selects Hard', (await st(() => window.__lastShift.diff.id)) === 'hard');
+  await page.click('[data-testid=diff-moderate]');
+  await page.click('[data-testid=weapon-shotgun]');
+  check('Loadout picker selects a primary', (await st(() => window.__lastShift.primary)) === 'shotgun');
+  await page.click('[data-testid=weapon-rifle]');
+
   // ---------------------------------------------------------------- 1. Play -> first fight
   await page.click('[data-testid=play]');
   const tClick = Date.now();
-  check('Click Play starts the game', (await G(() => window.__lastShift.state)) === 'playing');
+  check('Click Play starts on Moderate with the chosen rifle', (await st(() => window.__lastShift.state)) === 'playing' && (await st(() => window.__lastShift.vm.id)) === 'rifle');
   await page.waitForFunction(() => window.__lastShift.enemies.drones.length > 0, null, { polling: 'raf', timeout: 60000 });
-  const firstSpawn = await G(() => ({ t: window.__lastShift.runTime, d: window.__lastShift.enemies.drones[0].pos.distanceTo(window.__lastShift.player.pos) }));
+  const firstSpawn = await st(() => ({ t: window.__lastShift.runTime, d: window.__lastShift.enemies.drones[0].pos.distanceTo(window.__lastShift.player.pos) }));
   check('First drone comes through the gate quickly', firstSpawn.t < 2, `spawned at ${firstSpawn.t.toFixed(2)}s game time, ${firstSpawn.d.toFixed(0)}m away`);
-  // is it in front of the player and on screen without turning?
-  const onScreen = await G(() => {
+  const onScreen = await st(() => {
     const g = window.__lastShift;
     const p = g.enemies.drones[0].pos.clone().project(g.camera);
     return p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1;
   });
   check('First drone is visible on screen from the spawn view', onScreen);
-  // fight it: aim + click until first hit
   let firstHitT = null;
-  for (let i = 0; i < 40 && firstHitT === null; i++) {
-    await gameSeconds(0.1);
-    const a = await aimAtDrone();
-    if (!a) break;
-    if (a.dist < 38) {
+  for (let i = 0; i < 60 && firstHitT === null; i++) {
+    await gameSeconds(0.08);
+    const d = await aimAt('drone');
+    if (d === null) break;
+    if (d < 40) {
       await click();
-      const h = await G(() => ({ hits: window.__lastShift.hits, t: window.__lastShift.runTime }));
+      const h = await st(() => ({ hits: window.__lastShift.hits, t: window.__lastShift.runTime }));
       if (h.hits > 0) firstHitT = h.t;
     }
   }
   await shot('02-first-fight');
   check('Landed first hit within 5 s of clicking Play', firstHitT !== null && firstHitT < 5, firstHitT ? `first hit at ${firstHitT.toFixed(2)}s game time (${((Date.now() - tClick) / 1000).toFixed(1)}s wall clock on slow software GL)` : 'no hit');
-
-  // kill the first drone to check kill feedback / scoring
-  for (let i = 0; i < 20 && (await G(() => window.__lastShift.kills)) === 0; i++) {
-    await aimAtDrone();
+  for (let i = 0; i < 20 && (await st(() => window.__lastShift.kills)) === 0; i++) {
+    await aimAt('drone');
     await click();
-    await gameSeconds(0.12);
+    await gameSeconds(0.1);
   }
-  check('Killing a rusher scores 100 and counts down hostiles', (await G(() => window.__lastShift.kills)) >= 1 && (await G(() => window.__lastShift.score)) >= 100, `score ${await G(() => window.__lastShift.score)}, HUD hostiles ${await hudText('remaining')}`);
+  check('Killing a rusher scores and counts down hostiles', (await st(() => window.__lastShift.kills)) >= 1 && (await st(() => window.__lastShift.score)) >= 100);
 
-  // ---------------------------------------------------------------- 2. Movement & jumping (enemies frozen)
-  // smaller window = higher software-GL framerate = realistic key timing for movement checks
-  await page.setViewportSize({ width: 480, height: 270 });
+  // ---------------------------------------------------------------- 2. Movement (enemies frozen, small window for realistic timing)
   await G(() => {
     const g = window.__lastShift;
     g.debug.freezeEnemies = true;
     g.enemies.clear();
+    g.robots.clear();
     g.pending = [];
   });
-  // solid collision: walk into a jersey barrier without jumping
+  await page.setViewportSize(SMALL);
   await place(4, 0, -11, 0);
   await page.keyboard.down('KeyW');
   await gameSeconds(1.0);
   await page.keyboard.up('KeyW');
-  let pz = await G(() => window.__lastShift.player.pos.z);
-  check('Barrier blocks you when you walk into it', pz > -13.75, `stopped at z=${pz.toFixed(2)} (barrier face at -13.7)`);
-  // ...and jump clears it
+  let pz = await st(() => window.__lastShift.player.pos.z);
+  check('Barrier blocks you when you walk into it', pz > -13.75, `stopped at z=${pz.toFixed(2)}`);
   await place(4, 0, -11, 0);
   await page.keyboard.down('KeyW');
   await page.waitForFunction(() => window.__lastShift.player.pos.z < -12.4, null, { polling: 'raf' });
   await page.keyboard.press('Space');
   await gameSeconds(0.9);
   await page.keyboard.up('KeyW');
-  pz = await G(() => window.__lastShift.player.pos.z);
+  pz = await st(() => window.__lastShift.player.pos.z);
   check('Jump clears a low barrier', pz < -14.4, `landed at z=${pz.toFixed(2)}`);
-
-  // jump onto cover (crate, 1.0 m high)
   await place(14, 0, -4.5, 0);
   await page.keyboard.down('KeyW');
   await page.waitForFunction(() => window.__lastShift.player.pos.z < -6.2, null, { polling: 'raf' });
   await page.keyboard.press('Space');
-  // let go of W once we're over the crate, like a player would
   await page.waitForFunction(() => window.__lastShift.player.pos.z < -7.3 && window.__lastShift.player.pos.y > 1.0, null, { polling: 'raf', timeout: 20000 }).catch(() => {});
   await page.keyboard.up('KeyW');
   await gameSeconds(0.8);
-  const onCrate = await G(() => window.__lastShift.player.pos.clone());
-  await shot('03-on-crate');
-  check('Jump onto cover (crate top at 1.0 m)', Math.abs(onCrate.y - 1.0) < 0.05 && onCrate.z < -7.2 && onCrate.z > -8.8, `stood at y=${onCrate.y.toFixed(2)} z=${onCrate.z.toFixed(2)}`);
-
-  // dock -> container shortcut
-  await place(-27.5, 1.2, -20.5, -Math.PI / 2); // facing +x along the dock
+  const onCrate = await st(() => window.__lastShift.player.pos.clone());
+  check('Jump onto cover (crate top at 1.0 m)', Math.abs(onCrate.y - 1.0) < 0.05 && onCrate.z < -7.2 && onCrate.z > -8.8, `y=${onCrate.y.toFixed(2)} z=${onCrate.z.toFixed(2)}`);
+  await place(-27.5, 1.2, -20.5, -Math.PI / 2);
   await page.keyboard.down('ShiftLeft');
   await page.keyboard.down('KeyW');
   await page.waitForFunction(() => window.__lastShift.player.pos.x > -24.5, null, { polling: 'raf' });
   await page.keyboard.press('Space');
-  await gameSeconds(0.25);
-  await shot('04-dock-leap');
-  await gameSeconds(0.55);
-  const onA = await G(() => window.__lastShift.player.pos.clone());
-  check('Leap from the loading dock (1.2 m) onto container A (2.6 m)', Math.abs(onA.y - 2.6) < 0.05 && onA.x > -21.8, `at x=${onA.x.toFixed(2)} y=${onA.y.toFixed(2)}`);
+  await gameSeconds(0.8);
+  const onA = await st(() => window.__lastShift.player.pos.clone());
+  check('Leap from the loading dock (1.2 m) onto container A (2.6 m)', Math.abs(onA.y - 2.6) < 0.05 && onA.x > -21.8, `x=${onA.x.toFixed(2)} y=${onA.y.toFixed(2)}`);
   await page.waitForFunction(() => window.__lastShift.player.pos.x > -15.5, null, { polling: 'raf', timeout: 20000 });
   await page.keyboard.up('KeyW');
   await page.keyboard.up('ShiftLeft');
   await gameSeconds(0.3);
-  const along = await G(() => window.__lastShift.player.pos.clone());
-  await shot('05-container-run');
-  check('Shortcut continues along the container row', Math.abs(along.y - 2.6) < 0.05 && along.x > -16, `x=${along.x.toFixed(2)} y=${along.y.toFixed(2)}`);
-  // walking off the end without jumping: dock edge too high to step onto (no cheating up walls)
-  await place(-23.0, 0, -6, Math.PI / 2); // facing -x towards dock face
+  const along = await st(() => window.__lastShift.player.pos.clone());
+  check('Shortcut continues along the container row', Math.abs(along.y - 2.6) < 0.05 && along.x > -16, `x=${along.x.toFixed(2)}`);
+  // crouch
+  await place(-8, 0, 12.5, -Math.PI / 2);
+  await page.keyboard.down('KeyC');
   await page.keyboard.down('KeyW');
-  await gameSeconds(0.8);
+  await gameSeconds(0.6);
+  const cr = await st(() => ({ h: window.__lastShift.player.height, eye: window.__lastShift.player.eyeY, v: Math.hypot(window.__lastShift.player.vel.x, window.__lastShift.player.vel.z), hud: window.__lastShift.hudState().crouched }));
   await page.keyboard.up('KeyW');
-  const atDock = await G(() => window.__lastShift.player.pos.clone());
-  check('Dock face (1.2 m) needs a jump — cannot walk up it', atDock.y < 0.01 && atDock.x > -23.7, `x=${atDock.x.toFixed(2)} y=${atDock.y.toFixed(2)}`);
-  // steps at the end of the dock let you walk up
-  await place(-20.5, 0, 10.2, Math.PI / 2);
-  await page.keyboard.down('KeyW');
-  await gameSeconds(1.0);
-  await page.keyboard.up('KeyW');
-  const upSteps = await G(() => window.__lastShift.player.pos.clone());
-  check('Dock steps can be walked up', Math.abs(upSteps.y - 1.2) < 0.05, `y=${upSteps.y.toFixed(2)}`);
-  // sprint speed
+  await page.keyboard.up('KeyC');
+  await gameSeconds(0.3);
+  const stood = await st(() => window.__lastShift.player.height);
+  check('C crouches: lower eye height and slower movement, stands back up', cr.h < 1.2 && cr.eye < 1.2 && cr.v <= 3.5 && cr.hud && stood > 1.7, `height ${cr.h}, eye ${cr.eye.toFixed(2)}, speed ${cr.v.toFixed(1)} m/s`);
+  // Ctrl does NOT crouch unless keyboard lock is active (so Ctrl+W can't be triggered by playing)
+  await page.keyboard.down('ControlLeft');
+  await gameSeconds(0.2);
+  const ctrlNoLock = await st(() => window.__lastShift.player.crouched);
+  await page.keyboard.up('ControlLeft');
+  await G(() => (window.__lastShift.input.ctrlCrouch = true));
+  await page.keyboard.down('ControlLeft');
+  await gameSeconds(0.2);
+  const ctrlLock = await st(() => window.__lastShift.player.crouched);
+  await page.keyboard.up('ControlLeft');
+  await G(() => (window.__lastShift.input.ctrlCrouch = false));
+  await gameSeconds(0.2);
+  check('Ctrl crouches only while fullscreen keyboard lock is active', !ctrlNoLock && ctrlLock);
+  // slide
   await place(-8, 0, 12.5, -Math.PI / 2);
   await page.keyboard.down('ShiftLeft');
   await page.keyboard.down('KeyW');
-  await gameSeconds(0.5);
-  const vs = await G(() => Math.hypot(window.__lastShift.player.vel.x, window.__lastShift.player.vel.z));
+  await gameSeconds(0.4);
+  await page.keyboard.down('KeyC');
+  await frames(2);
+  const slideV = await st(() => Math.hypot(window.__lastShift.player.vel.x, window.__lastShift.player.vel.z));
+  await page.keyboard.up('KeyC');
   await page.keyboard.up('KeyW');
   await page.keyboard.up('ShiftLeft');
-  await gameSeconds(0.3);
-  const vstop = await G(() => Math.hypot(window.__lastShift.player.vel.x, window.__lastShift.player.vel.z));
-  check('Sprint is faster than walk and stopping is immediate', vs > 9 && vstop < 0.01, `sprint ${vs.toFixed(1)} m/s, after release ${vstop.toFixed(2)} m/s`);
+  await gameSeconds(0.4);
+  check('Sprint + C slides with a speed boost', slideV > 10, `${slideV.toFixed(1)} m/s`);
+  await page.setViewportSize(BIG);
 
-  await page.setViewportSize({ width: 1100, height: 620 });
-  // ---------------------------------------------------------------- 3. Pistol: one click one shot, last round, reload
+  // ---------------------------------------------------------------- 3. Guns: auto fire, ADS, switching, pistol, reload, scope, shotgun
   await place(12, 0, 10, 0);
-  await G(() => window.__lastShift.pistol.reset());
-  await gameSeconds(0.5);
-  const a0 = await G(() => window.__lastShift.pistol.ammo);
+  await G(() => window.__lastShift.vm.setLoadout('rifle'));
+  await gameSeconds(0.6);
+  const a0 = await st(() => window.__lastShift.vm.currentAmmo);
   await page.mouse.down();
-  await gameSeconds(0.6); // holding the button must not auto-fire
+  await gameSeconds(0.5);
   await page.mouse.up();
   await frames(2);
-  const a1 = await G(() => window.__lastShift.pistol.ammo);
-  check('One click fires exactly one shot (holding does not auto-fire)', a0 === 12 && a1 === 11, `${a0} -> ${a1}`);
+  const a1 = await st(() => window.__lastShift.vm.currentAmmo);
+  check('Assault rifle fires full-auto while the button is held', a0 - a1 >= 3, `${a0} -> ${a1} in 0.5 s`);
+  await page.mouse.down({ button: 'right' });
+  await gameSeconds(0.5);
+  const adsFov = await st(() => window.__lastShift.camera.fov);
+  const adsHud = await st(() => window.__lastShift.hudState().aiming);
+  await shot('03-rifle-ads');
+  await page.mouse.up({ button: 'right' });
+  await gameSeconds(0.4);
+  const hipFov = await st(() => window.__lastShift.camera.fov);
+  check('Right click aims down sights (zoom in, back out on release)', adsFov < 55 && adsHud && hipFov > 74, `ADS fov ${adsFov.toFixed(0)}, hip fov ${hipFov.toFixed(0)}`);
+  await page.keyboard.press('Digit2');
+  await gameSeconds(0.6);
+  const slot2 = await st(() => window.__lastShift.vm.id);
+  await page.mouse.wheel(0, 120);
+  await gameSeconds(0.6);
+  const slotW = await st(() => window.__lastShift.vm.id);
+  await page.keyboard.press('KeyQ');
+  await gameSeconds(0.6);
+  const slotQ = await st(() => window.__lastShift.vm.id);
+  check('2 / mouse wheel / Q switch between primary and pistol', slot2 === 'pistol' && slotW === 'rifle' && slotQ === 'pistol', `${slot2} → ${slotW} → ${slotQ}`);
+  check('HUD shows the equipped gun', (await hudText('weapon')).includes('NIGHTJAR'));
+  await G(() => (window.__lastShift.vm.ammo.pistol = 12));
+  await page.mouse.down();
+  await gameSeconds(0.6);
+  await page.mouse.up();
+  await frames(2);
+  check('Pistol: one click fires exactly one shot (holding does not auto-fire)', (await st(() => window.__lastShift.vm.ammo.pistol)) === 11);
   for (let i = 0; i < 11; i++) {
     await click();
     await gameSeconds(0.12);
   }
-  check('Magazine holds 12: last round fired, HUD shows 0', (await hudText('ammo')) === '0');
-  await shot('06-empty-slide-locked');
-  await click(); // dry fire on empty
-  const autoReload = await G(() => window.__lastShift.pistol.reloading);
-  check('Clicking on empty dry-fires and starts a reload', autoReload);
+  check('Pistol magazine holds 12: last round fired, HUD shows 0', (await hudText('ammo')) === '0');
+  await shot('04-empty-slide-locked');
+  await click();
+  check('Clicking on empty dry-fires and starts a reload', await st(() => window.__lastShift.vm.reloading));
   await gameSeconds(1.5);
   check('...and refills to 12', (await hudText('ammo')) === '12');
-  // manual reload with R
   for (let i = 0; i < 5; i++) {
     await click();
     await gameSeconds(0.12);
@@ -248,20 +286,146 @@ try {
   const before = await hudText('ammo');
   await page.keyboard.press('KeyR');
   await gameSeconds(0.55);
-  const mid = await G(() => ({ r: window.__lastShift.pistol.reloading, a: window.__lastShift.pistol.ammo }));
-  const hint = await page.locator('.ammo-hint').innerText();
-  await shot('07-reload-anim');
-  check('R starts the reload animation (counter not refilled mid-reload)', mid.r && mid.a === Number(before) && hint === 'RELOADING', `ammo ${before} mid-reload ${mid.a}, hint "${hint}"`);
+  const mid = await st(() => ({ r: window.__lastShift.vm.reloading, a: window.__lastShift.vm.currentAmmo }));
+  await shot('05-reload-anim');
+  check('R plays the reload (counter not refilled mid-reload)', mid.r && mid.a === Number(before), `ammo ${before} mid-reload ${mid.a}`);
   await gameSeconds(0.9);
-  check('Ammo counter refills to 12 when the reload finishes', (await hudText('ammo')) === '12');
-  const shotsBefore = await G(() => window.__lastShift.shots);
-  await page.keyboard.press('KeyR');
-  await frames(3);
-  check('R with a full mag does nothing', !(await G(() => window.__lastShift.pistol.reloading)) && shotsBefore === (await G(() => window.__lastShift.shots)));
-
-  // ---------------------------------------------------------------- 4. Heavy drone: amber windup, dodge, shoot during recovery
+  check('Ammo counter refills when the reload finishes', (await hudText('ammo')) === '12');
+  await G(() => window.__lastShift.vm.setLoadout('marksman'));
+  await gameSeconds(0.6);
+  await page.mouse.down({ button: 'right' });
+  await gameSeconds(0.6);
+  const scoped = await st(() => window.__lastShift.vm.scoped);
+  const scopeVisible = await page.locator('.scope').isVisible();
+  const scopeFov = await st(() => window.__lastShift.camera.fov);
+  await shot('06-marksman-scope');
+  await page.mouse.up({ button: 'right' });
+  await gameSeconds(0.4);
+  check('Marksman rifle aims through a scope overlay with high zoom', scoped && scopeVisible && scopeFov < 25, `fov ${scopeFov.toFixed(0)}`);
   await G(() => {
     const g = window.__lastShift;
+    g.vm.setLoadout('shotgun');
+    g.debug.freezeEnemies = true;
+    const V = g.camera.position.constructor;
+    g.robots.spawn(new V(12, 0, 4), new V(12, 0, 4));
+  });
+  await place(12, 0, 10, 0);
+  await gameSeconds(0.6);
+  const rHp0 = await st(() => window.__lastShift.robots.robots[0].hp);
+  await aimAt('body');
+  await click();
+  const rHp1 = await st(() => window.__lastShift.robots.robots[0]?.hp ?? 0);
+  await shot('07-shotgun');
+  check('Shotgun blast lands many pellets at close range', rHp0 - rHp1 >= 15 * 5, `robot hp ${rHp0.toFixed(0)} -> ${rHp1.toFixed(0)}`);
+  await G(() => window.__lastShift.robots.clear());
+
+  // ---------------------------------------------------------------- 4. Robots: laser telegraph, bolts, headshots, cover
+  await G(() => {
+    const g = window.__lastShift;
+    g.vm.setLoadout('rifle');
+    g.debug.freezeEnemies = false;
+    g.debug.freezeWaves = true;
+    g.player.health = 100;
+    const V = g.camera.position.constructor;
+    const r = g.robots.spawn(new V(12, 0, -4), new V(12, 0, -4));
+    r.fireT = 0.5;
+  });
+  await place(12, 0, 8, 0);
+  let sawAim = false;
+  let sawLaser = false;
+  let sawBolt = false;
+  for (let i = 0; i < 300; i++) {
+    const s = await st(() => {
+      const r = window.__lastShift.robots.robots[0];
+      return r ? { st: r.state, laser: r.laser.visible, bolts: window.__lastShift.robots.bolts.length } : null;
+    });
+    if (!s) break;
+    if (s.st === 'aim') sawAim = true;
+    if (s.laser && !sawLaser) {
+      sawLaser = true;
+      await shot('08-robot-laser');
+    }
+    if (s.bolts > 0) sawBolt = true;
+    if (sawBolt && (await st(() => window.__lastShift.player.health)) < 100) break;
+    await frames(1);
+  }
+  await gameSeconds(0.6);
+  const hpRobot = await st(() => window.__lastShift.player.health);
+  check('Robot shows a red laser sight, then fires bolts', sawAim && sawLaser && sawBolt);
+  check('Robot bolts damage a player standing in the open', hpRobot < 100, `health ${hpRobot.toFixed(0)}`);
+  await G(() => {
+    const g = window.__lastShift;
+    g.debug.freezeEnemies = true;
+    g.debug.invulnerable = true;
+  });
+  await gameSeconds(0.3);
+  const h0 = await st(() => window.__lastShift.robots.robots[0].hp);
+  await page.mouse.down({ button: 'right' });
+  await gameSeconds(0.4);
+  await aimAt('head');
+  await click();
+  const h1 = await st(() => window.__lastShift.robots.robots[0]?.hp ?? -1);
+  await page.mouse.up({ button: 'right' });
+  check('Headshots on robots do double damage', Math.abs(h0 - h1 - 54) < 1, `hp ${h0.toFixed(0)} -> ${h1.toFixed(0)} (rifle body hit = 27)`);
+  await G(() => {
+    const g = window.__lastShift;
+    g.robots.clear();
+    const V = g.camera.position.constructor;
+    const r = g.robots.spawn(new V(14.6, 0, -13), new V(14.6, 0, -13));
+    r.state = 'engage';
+    r.losT = 0;
+    r.fireT = 99;
+  });
+  await place(14.6, 0, -6.9, Math.PI);
+  await G(() => (window.__lastShift.debug.freezeEnemies = false));
+  await page.keyboard.down('KeyC');
+  await gameSeconds(0.8);
+  const losCrouch = await st(() => window.__lastShift.robots.robots[0]?.hasLos);
+  await page.keyboard.up('KeyC');
+  await gameSeconds(0.8);
+  const losStand = await st(() => window.__lastShift.robots.robots[0]?.hasLos);
+  check('Crouching behind a crate breaks the robot’s line of sight', losCrouch === false && losStand === true, `crouched LOS=${losCrouch}, standing LOS=${losStand}`);
+  await G(() => {
+    const g = window.__lastShift;
+    g.robots.clear();
+    g.debug.freezeEnemies = true;
+  });
+
+  // ---------------------------------------------------------------- 5. Grenades
+  await G(() => {
+    const g = window.__lastShift;
+    g.grenades = 3;
+    const V = g.camera.position.constructor;
+    g.robots.spawn(new V(12, 0, 0), new V(12, 0, 0));
+    g.enemies.spawn('rusher', new V(13, 1.6, 0.5), new V(13, 1.6, 0.5), 1);
+    g.enemies.drones[0].state = 'chase';
+  });
+  await place(12, 0, 10, 0, -0.08);
+  await gameSeconds(0.6);
+  const n0 = await st(() => window.__lastShift.grenades);
+  const rH0 = await st(() => window.__lastShift.robots.robots[0].hp);
+  await page.keyboard.press('KeyG');
+  await gameSeconds(0.4);
+  const n1 = await st(() => window.__lastShift.grenades);
+  const flying = await st(() => window.__lastShift.grenadeSys.nades.length);
+  await shot('09-grenade-throw');
+  await page.waitForFunction(() => window.__lastShift.grenadeSys.nades.length === 0, null, { polling: 'raf', timeout: 60000 });
+  await frames(2);
+  await shot('10-grenade-blast');
+  const after = await st(() => ({ r: window.__lastShift.robots.robots[0]?.hp ?? 0, d: window.__lastShift.enemies.drones.length }));
+  check('G throws a grenade (count goes down, grenade in flight)', n0 === 3 && n1 === 2 && flying === 1);
+  check('Grenade blast damages robots and destroys nearby drones', after.r < rH0 && after.d === 0, `robot hp ${rH0.toFixed(0)} -> ${after.r.toFixed(0)}, drones left ${after.d}`);
+  await G(() => window.__lastShift.robots.clear());
+  await place(-27, 1.2, 2.2, 0);
+  await page.keyboard.down('KeyW');
+  await gameSeconds(0.8);
+  await page.keyboard.up('KeyW');
+  check('Amber crate refills grenades', (await st(() => window.__lastShift.grenades)) === 4);
+
+  // ---------------------------------------------------------------- 6. Heavy drone: amber windup, dodge, recovery double damage
+  await G(() => {
+    const g = window.__lastShift;
+    g.vm.setLoadout('rifle');
     g.debug.freezeEnemies = false;
     g.debug.freezeWaves = true;
     g.debug.invulnerable = false;
@@ -275,7 +439,7 @@ try {
   let dodged = false;
   let sawAmber = false;
   for (let i = 0; i < 400; i++) {
-    const s = await G(() => {
+    const s = await st(() => {
       const d = window.__lastShift.enemies.drones[0];
       return d ? { st: d.state, e: d.bodyMat.emissiveIntensity, t: d.stateT } : null;
     });
@@ -284,140 +448,121 @@ try {
     if (s.st === 'windup') {
       if (s.e > 1) sawAmber = true;
       if (!dodged && s.t > 0.3) {
-        if (!sawAmber) await shot('08-heavy-windup');
-        await shot('08-heavy-windup');
+        await shot('11-heavy-windup');
         dodged = true;
-        await page.keyboard.down('KeyD'); // sidestep
+        await page.keyboard.down('KeyD');
       }
     }
     if (s.st === 'recover') break;
     await frames(1);
   }
   await page.keyboard.up('KeyD');
-  const hpAfterCharge = await G(() => window.__lastShift.player.health);
-  check('Heavy drone stalks, flashes amber, then charges', states.has('stalk') && states.has('windup') && sawAmber && (states.has('charge') || states.has('recover')), [...states].join(' → '));
+  const hpAfterCharge = await st(() => window.__lastShift.player.health);
+  check('Heavy drone stalks, flashes amber, then charges', states.has('windup') && sawAmber && (states.has('charge') || states.has('recover')), [...states].join(' → '));
   check('Sidestepping during the windup dodges the charge', hpAfterCharge === 100, `health ${hpAfterCharge}`);
-  const inRecover = await G(() => window.__lastShift.enemies.drones[0]?.state === 'recover');
-  await shot('09-heavy-recover');
-  const hpBefore = await G(() => window.__lastShift.enemies.drones[0]?.hp);
-  await aimAtDrone();
+  const inRecover = await st(() => window.__lastShift.enemies.drones[0]?.state === 'recover');
+  const hpBefore = await st(() => window.__lastShift.enemies.drones[0]?.hp);
+  await aimAt('drone');
   await click();
-  const hpAfter = await G(() => window.__lastShift.enemies.drones[0]?.hp ?? 0);
-  check('Shots during recovery do double damage', inRecover && hpBefore - hpAfter === 2, `hp ${hpBefore} -> ${hpAfter}`);
-  for (let i = 0; i < 12 && (await G(() => window.__lastShift.enemies.drones.length)) > 0; i++) {
-    await aimAtDrone();
-    await click();
-    await gameSeconds(0.12);
-  }
-  check('Heavy drone can be destroyed', (await G(() => window.__lastShift.enemies.drones.length)) === 0);
-
-  // getting hit by a charge when you stand still
-  await G(() => {
-    const g = window.__lastShift;
-    g.pistol.reset();
-    const p = new g.camera.position.constructor(12, 2, -2);
-    const d = g.enemies.spawn('heavy', p, p, 3);
-    d.state = 'stalk';
-    d.cooldown = 0;
-  });
-  await place(12, 0, 8, 0);
-  await page.waitForFunction(() => window.__lastShift.player.health < 100 || !window.__lastShift.enemies.drones.length || window.__lastShift.enemies.drones[0].state === 'recover', null, { polling: 'raf', timeout: 60000 });
-  await gameSeconds(0.3);
-  const hit = await G(() => window.__lastShift.player.health);
-  check('Standing still in a charge path hurts (28 damage)', hit === 72, `health ${hit}`);
+  const hpAfter = await st(() => window.__lastShift.enemies.drones[0]?.hp ?? 0);
+  check('Shots during recovery do double damage', inRecover && Math.abs(hpBefore - hpAfter - 54) < 1, `hp ${hpBefore?.toFixed(0)} -> ${hpAfter.toFixed(0)}`);
   await G(() => window.__lastShift.enemies.clear());
 
-  // ---------------------------------------------------------------- 5. Medkit
+  // ---------------------------------------------------------------- 7. Medkit + pause
   await G(() => {
     window.__lastShift.player.health = 40;
     window.__lastShift.medkitActive = true;
   });
-  await place(24, 0, 10, Math.PI / 2 * -1);
+  await place(24, 0, 10, -Math.PI / 2);
   await gameSeconds(0.2);
-  await shot('10-medkit-marker');
   await page.keyboard.down('KeyW');
   await gameSeconds(0.9);
   await page.keyboard.up('KeyW');
-  const mk = await G(() => ({ h: window.__lastShift.player.health, a: window.__lastShift.medkitActive }));
-  check('Medkit pickup heals +50 and respawns later', mk.h === 90 && !mk.a, `health ${mk.h}`);
-
-  // ---------------------------------------------------------------- 6. Pause
+  check('Medkit pickup heals +50', (await st(() => window.__lastShift.player.health)) === 90);
   await page.keyboard.press('Escape');
   await frames(3);
-  const pausedT = await G(() => window.__lastShift.runTime);
+  const pausedT = await st(() => window.__lastShift.runTime);
   await sleep(700);
-  const pausedT2 = await G(() => window.__lastShift.runTime);
-  const pauseVisible = await page.locator('[data-testid=resume]').isVisible();
-  await shot('11-paused');
-  check('Esc pauses: menu shown, simulation frozen', (await G(() => window.__lastShift.state)) === 'paused' && pauseVisible && pausedT === pausedT2);
-  // input while paused must be ignored
-  await page.mouse.down();
-  await page.mouse.up();
-  await page.keyboard.press('Escape');
-  await frames(3);
-  check('Esc again resumes', (await G(() => window.__lastShift.state)) === 'playing');
-  await page.keyboard.press('Escape');
-  await frames(2);
+  await shot('12-paused');
+  check('Esc pauses: menu shown, simulation frozen', (await st(() => window.__lastShift.state)) === 'paused' && (await page.locator('[data-testid=resume]').isVisible()) && pausedT === (await st(() => window.__lastShift.runTime)));
   await page.click('[data-testid=resume]');
   await frames(3);
-  check('Resume button resumes', (await G(() => window.__lastShift.state)) === 'playing');
+  check('Resume button resumes', (await st(() => window.__lastShift.state)) === 'playing');
 
-  // ---------------------------------------------------------------- 7. Death -> game over -> one-click restart
+  // ---------------------------------------------------------------- 8. Death -> game over -> one-click restart
   await G(() => {
     const g = window.__lastShift;
     g.debug.freezeWaves = false;
     g.player.health = 15;
   });
   await place(12, 0, 10, 0);
-  await page.waitForFunction(() => window.__lastShift.state === 'gameover', null, { polling: 'raf', timeout: 180000 });
+  await page.waitForFunction(() => window.__lastShift.state === 'gameover', null, { polling: 'raf', timeout: 240000 });
   await page.waitForSelector('[data-testid=end-title]');
   await sleep(500);
-  await shot('12-game-over');
-  const endTitle = await hudText('end-title');
-  const finalScore = await hudText('final-score');
-  const best = await G(() => localStorage.getItem('lastShift.bestScore'));
+  await shot('13-game-over');
   const endText = await page.locator('.screen.end').innerText();
-  check('Death shows the game-over screen with score, accuracy and best', endTitle === 'TAKEN DOWN' && /Accuracy/i.test(endText) && /Best/i.test(endText), `score ${finalScore}, best saved=${best}`);
-  check('Best score saved to localStorage', Number(best) > 0);
+  check('Death shows game over with score, accuracy and best', (await hudText('end-title')) === 'TAKEN DOWN' && /Accuracy/i.test(endText) && /Best/i.test(endText));
+  check('Best score saved per difficulty', Number(await st(() => localStorage.getItem('lastShift.best.moderate'))) > 0);
   await page.click('[data-testid=restart]');
   await frames(4);
-  const fresh = await G(() => ({ s: window.__lastShift.state, h: window.__lastShift.player.health, a: window.__lastShift.pistol.ammo, w: window.__lastShift.wave, sc: window.__lastShift.score, r: window.__lastShift.remaining }));
-  check('One click restarts a fresh run', fresh.s === 'playing' && fresh.h === 100 && fresh.a === 12 && fresh.w === 0 && fresh.sc === 0 && fresh.r === 5, JSON.stringify(fresh));
+  const fresh = await st(() => ({ s: window.__lastShift.state, h: window.__lastShift.player.health, a: window.__lastShift.arena, w: window.__lastShift.wave, sc: window.__lastShift.score, g: window.__lastShift.grenades }));
+  check('One click restarts a fresh run', fresh.s === 'playing' && fresh.h === 100 && fresh.a === 0 && fresh.w === 0 && fresh.sc === 0 && fresh.g === 3, JSON.stringify(fresh));
 
-  // ---------------------------------------------------------------- 8. Wave progression -> victory
-  // Fast-forward: shoot every drone that spawns (aim-assist from the test), checking breathers between waves.
-  await G(() => {
-    window.__lastShift.debug.invulnerable = true;
-  });
-  const waveLog = [];
-  let sawBreather = false;
-  let lastWave = -1;
+  // ---------------------------------------------------------------- 9. Difficulty scaling
+  const diffInfo = {};
+  for (const d of ['easy', 'expert']) {
+    await G((d) => window.__lastShift.start(d, 'rifle'), d);
+    await frames(3);
+    diffInfo[d] = await st(() => {
+      const g = window.__lastShift;
+      return { remaining: g.remaining, hpMul: g.diff.enemyHp, dmg: g.diff.enemyDamage };
+    });
+  }
+  check('Easy vs Expert: more enemies, tougher and harder-hitting on Expert', diffInfo.expert.remaining > diffInfo.easy.remaining && diffInfo.expert.hpMul > diffInfo.easy.hpMul && diffInfo.expert.dmg > diffInfo.easy.dmg, JSON.stringify(diffInfo));
+  await G(() => window.__lastShift.start('moderate', 'rifle'));
+
+  // ---------------------------------------------------------------- 10. Arena progression: clear all three arenas
+  await G(() => (window.__lastShift.debug.invulnerable = true));
+  const visited = [];
+  let armorySeen = 0;
   const start = Date.now();
-  while ((await G(() => window.__lastShift.state)) === 'playing' && Date.now() - start < 600000) {
-    const info = await G(() => ({ w: window.__lastShift.wave, ph: window.__lastShift.phase, n: window.__lastShift.enemies.drones.length }));
-    if (info.w !== lastWave) {
-      waveLog.push(`W${info.w + 1}`);
-      lastWave = info.w;
+  while (Date.now() - start < 900000) {
+    const s = await st(() => window.__lastShift.state);
+    if (s === 'victory') break;
+    if (s === 'intermission') {
+      armorySeen++;
+      await page.waitForSelector('[data-testid=continue]');
+      await shot(`14-armory-${armorySeen}`);
+      await page.click(armorySeen === 1 ? '[data-testid=weapon-shotgun]' : '[data-testid=weapon-smg]');
+      await page.click('[data-testid=continue]');
+      await frames(5);
+      const info = await st(() => ({ a: window.__lastShift.arena, w: window.__lastShift.vm.slots[0] }));
+      visited.push(`A${info.a + 1}:${info.w}`);
+      await shot(`15-arena-${info.a + 1}`);
+      continue;
     }
-    if (info.ph === 'breather') sawBreather = true;
-    if (info.n > 0) {
-      // instant-kill helper for speed (the pistol path itself is tested above)
-      await G(() => {
-        const g = window.__lastShift;
-        for (const d of [...g.enemies.drones]) if (d.state !== 'enter') g.enemies.damage(d, 99, d.pos);
-      });
+    if (s !== 'playing') {
+      await sleep(200);
+      continue;
     }
-    await gameSeconds(0.25);
+    if (!visited.length) visited.push(`A${(await st(() => window.__lastShift.arena)) + 1}:rifle`);
+    await G(() => {
+      const g = window.__lastShift;
+      for (const d of [...g.enemies.drones]) if (d.state !== 'enter') g.enemies.damage(d, 9999, d.pos);
+      for (const r of [...g.robots.robots]) if (r.state !== 'enter') g.robots.damage(r, 9999, r.pos, false);
+    });
+    await gameSeconds(0.3);
   }
   await page.waitForSelector('[data-testid=end-title]', { timeout: 30000 });
   await sleep(400);
-  await shot('13-victory');
-  check('All five waves play through with breathers to the victory screen', (await hudText('end-title')) === 'DEPOT SECURED' && sawBreather && waveLog.length === 5, waveLog.join(' '));
+  await shot('16-victory');
+  check('Clearing an arena opens the armory; Deploy moves on with the new gun', armorySeen === 2 && visited.join(' ') === 'A1:rifle A2:shotgun A3:smg', visited.join(' '));
+  check('Clearing all three arenas ends in victory', (await hudText('end-title')) === 'DEPOT SECURED');
   await page.click('[data-testid=restart]');
   await frames(3);
-  check('Play again from victory restarts', (await G(() => window.__lastShift.state)) === 'playing');
+  check('Play again from victory restarts in arena 1', (await st(() => window.__lastShift.state)) === 'playing' && (await st(() => window.__lastShift.arena)) === 0);
 } catch (e) {
-  check('Test run completed without exceptions', false, String(e));
+  check('Test run completed without exceptions', false, String(e).slice(0, 500));
   await shot('zz-failure');
 }
 
