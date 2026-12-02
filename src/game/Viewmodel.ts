@@ -47,6 +47,7 @@ export class Viewmodel {
   adsT = 0; // 0 hip .. 1 aimed
   wantAds = false;
   bloomV = 0;
+  overdrive = false;
   private cooldown = 0;
   private root = new THREE.Group();
   private gun = new THREE.Group();
@@ -199,8 +200,8 @@ export class Viewmodel {
     if (!wantShot) return 'none';
     if (this.busy || this.cooldown > 0) return pressed ? 'busy' : 'none';
     if (this.ammo[this.id] <= 0) return pressed ? 'empty' : 'none';
-    this.ammo[this.id]--;
-    this.cooldown = 60 / d.rpm;
+    if (!this.overdrive) this.ammo[this.id]--;
+    this.cooldown = (60 / d.rpm) * (this.overdrive ? 0.7 : 1);
     const adsMul = 1 - this.adsT * 0.55;
     this.kickZ.v += d.kickZ * adsMul;
     this.kickRot.v += d.kickRot * adsMul;

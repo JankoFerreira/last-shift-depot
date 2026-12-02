@@ -4,6 +4,7 @@ import { AudioEngine } from './Audio';
 import { Effects } from './Effects';
 import type { Difficulty } from './difficulty';
 import type { World } from './World';
+import type { Target } from './Enemies';
 
 export const ROBOT_COLOR = 0x38f0ff;
 const ROBOT_R = 0.42;
@@ -143,8 +144,9 @@ export class NavGrid {
 
 // ---------------------------------------------------------------- robot
 type RState = 'enter' | 'advance' | 'engage' | 'aim' | 'fire' | 'stagger';
+const RSTATES: RState[] = ['enter', 'advance', 'engage', 'aim', 'fire', 'stagger'];
 
-interface Parts {
+export interface Parts {
   hips: THREE.Group;
   torso: THREE.Group;
   head: THREE.Group;
@@ -190,6 +192,10 @@ export class Robot {
   laser: THREE.Mesh;
   laserMat: THREE.MeshBasicMaterial;
   stepT = 0;
+  puppet = false;
+  netPos = new THREE.Vector3();
+  netYaw = 0;
+  netPitch = 0;
 
   constructor(hpMul: number, speedMul: number) {
     this.hp = this.maxHp = 140 * hpMul;
@@ -203,11 +209,11 @@ export class Robot {
   }
 }
 
-function buildRobotModel(root: THREE.Group): Parts {
-  const armor = new THREE.MeshStandardMaterial({ color: 0xc9cdd3, metalness: 0.55, roughness: 0.35, emissive: 0xffffff, emissiveIntensity: 0 });
+export function buildRobotModel(root: THREE.Group, armorColor = 0xc9cdd3, visorColor = ROBOT_COLOR): Parts {
+  const armor = new THREE.MeshStandardMaterial({ color: armorColor, metalness: 0.55, roughness: 0.35, emissive: 0xffffff, emissiveIntensity: 0 });
   const joint = new THREE.MeshStandardMaterial({ color: 0x23272d, metalness: 0.7, roughness: 0.4 });
-  const visor = new THREE.MeshStandardMaterial({ color: 0x001018, emissive: ROBOT_COLOR, emissiveIntensity: 4 });
-  const core = new THREE.MeshStandardMaterial({ color: 0x001018, emissive: ROBOT_COLOR, emissiveIntensity: 3 });
+  const visor = new THREE.MeshStandardMaterial({ color: 0x001018, emissive: visorColor, emissiveIntensity: 4 });
+  const core = new THREE.MeshStandardMaterial({ color: 0x001018, emissive: visorColor, emissiveIntensity: 3 });
   const stripe = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xff8a1a, emissiveIntensity: 1.2 });
   const B = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, p: THREE.Object3D) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
@@ -286,10 +292,9 @@ interface Bolt {
 }
 
 export interface RobotContext {
-  playerPos: THREE.Vector3;
-  playerEyeY: number; // world y of player's eyes
+  targets: Target[];
   colliders: Collider[];
-  onPlayerHit: (damage: number, from: THREE.Vector3, knock: THREE.Vector3) => void;
+  onPlayerHit: (targetId: string, damage: number, from: THREE.Vector3, knock: THREE.Vector3) => void;
 }
 
 export class RobotManager {
@@ -297,6 +302,7 @@ export class RobotManager {
   bolts: Bolt[] = [];
   nav: NavGrid;
   onKill: (r: Robot, head: boolean) => void = () => {};
+  onBolt: (from: THREE.Vector3, vel: THREE.Vector3) => void = () => {};
   private boltGeo = new THREE.CapsuleGeometry(0.05, 0.5, 4, 8);
   private boltMat = new THREE.MeshBasicMaterial({ color: 0xff3a5a });
   private tmp = new THREE.Vector3();
@@ -392,9 +398,9 @@ export class RobotManager {
   }
 
   /** Pick a walkable spot near the player with line of sight. */
-  private pickSpot(r: Robot, ctx: RobotContext): THREE.Vector3 | null {
-    const p = ctx.playerPos;
-    const target = new THREE.Vector3(p.x, ctx.playerEyeY - 0.3, p.z);
+  private pickSpot(r: Robot, ctx: RobotContext, tgt: Target): THREE.Vector3 | null {
+    const p = tgt.pos;
+    const target = new THREE.Vector3(p.x, tgt.eyeY - 0.3, p.z);
     let best: THREE.Vector3 | null = null;
     let bestScore = Infinity;
     for (let i = 0; i < 18; i++) {
@@ -466,15 +472,26 @@ export class RobotManager {
     mesh.lookAt(from.clone().add(vel));
     this.scene.add(mesh);
     this.bolts.push({ mesh, pos: from, vel, life: 2.2, dmg: 9 * this.diff.enemyDamage });
+    this.onBolt(from.clone(), vel.clone());
     this.audio.play('boltZap', { pos: from, volume: 0.8, detune: 0.08 });
     this.fx.sparksAt(from, 0xff5a7a, 2);
     void ctx;
   }
 
   update(dt: number, ctx: RobotContext, time: number) {
-    const p = ctx.playerPos;
-    const chest = new THREE.Vector3(p.x, ctx.playerEyeY - 0.35, p.z);
     for (const r of [...this.robots]) {
+      let tgt = ctx.targets[0];
+      let bd = Infinity;
+      for (const t of ctx.targets) {
+        if (!t.alive) continue;
+        const dd = t.pos.distanceToSquared(r.pos);
+        if (dd < bd) {
+          bd = dd;
+          tgt = t;
+        }
+      }
+      const p = tgt.pos;
+      const chest = new THREE.Vector3(p.x, tgt.eyeY - 0.35, p.z);
       r.stateT += dt;
       r.fireT -= dt;
       r.losT -= dt;
@@ -507,7 +524,7 @@ export class RobotManager {
           r.repathT -= dt;
           if (r.repathT <= 0 || r.path.length === 0) {
             r.repathT = 1.2 + Math.random() * 0.5;
-            const spot = this.pickSpot(r, ctx) ?? new THREE.Vector3(p.x, 0, p.z);
+            const spot = this.pickSpot(r, ctx, tgt) ?? new THREE.Vector3(p.x, 0, p.z);
             r.path = this.nav.findPath(r.pos, spot) ?? [];
           }
           const next = r.path[0];
@@ -609,23 +626,30 @@ export class RobotManager {
       }
     }
 
-    // bolts
-    const segA = new THREE.Vector3(p.x, p.y + 0.3, p.z);
+    this.updateBolts(dt, ctx.targets, ctx.colliders, ctx.onPlayerHit);
+  }
+
+  /** Move bolts; with targets they can hit players (host), without they are visual only (clients). */
+  updateBolts(dt: number, targets: Target[] | null, colliders: Collider[], onHit?: RobotContext['onPlayerHit']) {
     for (const b of [...this.bolts]) {
       b.life -= dt;
       const prev = b.pos.clone();
       b.pos.addScaledVector(b.vel, dt);
       b.mesh.position.copy(b.pos);
       let dead = b.life <= 0;
-      // player hit: distance from bolt segment to player capsule axis
-      const topY = ctx.playerEyeY + 0.1;
-      const closest = closestSegSeg(prev, b.pos, segA, new THREE.Vector3(p.x, topY, p.z));
-      if (!dead && closest < 0.42) {
-        ctx.onPlayerHit(b.dmg, prev, b.vel.clone().normalize().multiplyScalar(2));
-        dead = true;
+      if (targets && onHit && !dead) {
+        for (const t of targets) {
+          if (!t.alive) continue;
+          const closest = closestSegSeg(prev, b.pos, new THREE.Vector3(t.pos.x, t.pos.y + 0.3, t.pos.z), new THREE.Vector3(t.pos.x, t.eyeY + 0.1, t.pos.z));
+          if (closest < 0.42) {
+            onHit(t.id, b.dmg, prev, b.vel.clone().normalize().multiplyScalar(2));
+            dead = true;
+            break;
+          }
+        }
       }
       if (!dead) {
-        for (const c of ctx.colliders) {
+        for (const c of colliders) {
           if (c.playerOnly) continue;
           const pt = b.pos;
           if (pt.x > c.min.x && pt.x < c.max.x && pt.y > c.min.y && pt.y < c.max.y && pt.z > c.min.z && pt.z < c.max.z) {
@@ -645,6 +669,89 @@ export class RobotManager {
         this.bolts.splice(this.bolts.indexOf(b), 1);
       } else if (Math.random() < 0.5) this.fx.trail(b.pos, 0xff3a5a, 0.18);
     }
+  }
+
+  /** Visual bolt announced by the host. */
+  spawnVisualBolt(from: THREE.Vector3, vel: THREE.Vector3) {
+    const mesh = new THREE.Mesh(this.boltGeo, this.boltMat);
+    mesh.position.copy(from);
+    mesh.lookAt(from.clone().add(vel));
+    this.scene.add(mesh);
+    this.bolts.push({ mesh, pos: from.clone(), vel: vel.clone(), life: 2.2, dmg: 0 });
+    this.audio.play('boltZap', { pos: from, volume: 0.8, detune: 0.08 });
+  }
+
+  // ---------------------------------------------------------------- network
+  snapshot(): number[][] {
+    return this.robots.map((r) => [
+      r.id,
+      +r.pos.x.toFixed(2),
+      +r.pos.z.toFixed(2),
+      +r.yaw.toFixed(2),
+      RSTATES.indexOf(r.state),
+      +r.lockPoint.x.toFixed(2),
+      +r.lockPoint.y.toFixed(2),
+      +r.lockPoint.z.toFixed(2),
+      +(r.hp / r.maxHp).toFixed(2),
+      +r.parts.torso.rotation.x.toFixed(2),
+    ]);
+  }
+
+  applySnapshot(list: number[][]) {
+    const seen = new Set<number>();
+    for (const e of list) {
+      const id = e[0];
+      seen.add(id);
+      let r = this.robots.find((x) => x.id === id);
+      if (!r) {
+        const p = new THREE.Vector3(e[1], 0, e[2]);
+        r = this.spawn(p, p);
+        r.id = id;
+        r.puppet = true;
+        r.yaw = e[3];
+      }
+      r.netPos.set(e[1], 0, e[2]);
+      r.netYaw = e[3];
+      const ns = RSTATES[e[4]] ?? 'advance';
+      if (ns !== r.state) r.stateT = 0;
+      r.state = ns;
+      r.lockPoint.set(e[5], e[6], e[7]);
+      r.hp = e[8] * r.maxHp;
+      r.netPitch = e[9];
+    }
+    for (const r of [...this.robots]) if (!seen.has(r.id)) this.remove(r);
+  }
+
+  updatePuppets(dt: number, time: number, colliders: Collider[]) {
+    for (const r of this.robots) {
+      r.stateT += dt;
+      const before = r.pos.clone();
+      r.pos.lerp(r.netPos, Math.min(1, dt * 10));
+      let d = r.netYaw - r.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      r.yaw += d * Math.min(1, dt * 10);
+      const moved = before.distanceTo(r.pos);
+      if (moved > 0.002) r.walkPhase += moved * 3.2;
+      const fakeChest = new THREE.Vector3(r.pos.x + Math.sin(r.yaw) * 10, 1.4 + Math.tan(-r.netPitch) * 10, r.pos.z + Math.cos(r.yaw) * 10);
+      this.animate(r, dt, time, moved / Math.max(dt, 1e-3) > 0.4, fakeChest);
+    }
+    this.updateBolts(dt, null, colliders);
+  }
+
+  remove(r: Robot) {
+    this.scene.remove(r.group, r.laser);
+    this.robots = this.robots.filter((x) => x !== r);
+  }
+
+  killById(id: number) {
+    const r = this.robots.find((x) => x.id === id);
+    if (r) this.kill(r);
+  }
+
+  flash(r: Robot, point: THREE.Vector3, head: boolean) {
+    r.flashT = 0.07;
+    this.fx.hit(point, head ? 0xffffff : ROBOT_COLOR);
   }
 
   private animate(r: Robot, dt: number, time: number, moving: boolean, chest: THREE.Vector3) {

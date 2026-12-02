@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { noiseTexture } from './textures';
 
 export type WeaponId = 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'marksman';
 export type FireMode = 'semi' | 'auto' | 'pump' | 'bolt';
@@ -228,21 +230,56 @@ interface Mats {
   bright: THREE.MeshStandardMaterial;
 }
 
+// shared wear maps: subtle roughness variation reads as handled, worn metal and polymer
+let wear: THREE.Texture | null = null;
+let grain: THREE.Texture | null = null;
+function wearMap() {
+  if (!wear) {
+    wear = noiseTexture(7, 256);
+    wear.wrapS = wear.wrapT = THREE.RepeatWrapping;
+    wear.repeat.set(3, 3);
+  }
+  return wear;
+}
+function grainMap() {
+  if (!grain) {
+    grain = noiseTexture(19, 128);
+    grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+    grain.repeat.set(8, 8);
+  }
+  return grain;
+}
+
 function mats(accent: number, frame = 0x2a2c30, metal = 0x50565e): Mats & { accent: THREE.MeshStandardMaterial; frame: THREE.MeshStandardMaterial } {
+  const w = wearMap();
+  const g = grainMap();
   return {
-    steel: new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 1, roughness: 0.25 }),
-    dark: new THREE.MeshStandardMaterial({ color: metal, metalness: 0.8, roughness: 0.32 }),
-    polymer: new THREE.MeshStandardMaterial({ color: frame, metalness: 0.15, roughness: 0.6 }),
-    frame: new THREE.MeshStandardMaterial({ color: frame, metalness: 0.2, roughness: 0.55 }),
-    glove: new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.8 }),
-    sleeve: new THREE.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.9 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 1, roughness: 0.32, roughnessMap: w }),
+    dark: new THREE.MeshStandardMaterial({ color: metal, metalness: 0.8, roughness: 0.42, roughnessMap: w }),
+    polymer: new THREE.MeshStandardMaterial({ color: frame, metalness: 0.1, roughness: 0.75, roughnessMap: g, bumpMap: g, bumpScale: 0.6 }),
+    frame: new THREE.MeshStandardMaterial({ color: frame, metalness: 0.25, roughness: 0.6, roughnessMap: w }),
+    glove: new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.9, bumpMap: g, bumpScale: 1 }),
+    sleeve: new THREE.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.95, bumpMap: g, bumpScale: 1.2 }),
     accent: new THREE.MeshStandardMaterial({ color: 0x111111, emissive: accent, emissiveIntensity: 2.2, roughness: 0.4 }),
-    bright: new THREE.MeshStandardMaterial({ color: 0xc9ccd1, metalness: 0.9, roughness: 0.2 }),
+    bright: new THREE.MeshStandardMaterial({ color: 0xc9ccd1, metalness: 0.9, roughness: 0.25, roughnessMap: w }),
   };
 }
 
+const boxCache = new Map<string, THREE.BufferGeometry>();
+/** Boxes with softly rounded edges so guns don't look like stacked blocks. */
+function roundedBox(w: number, h: number, d: number) {
+  const key = `${w}|${h}|${d}`;
+  let geo = boxCache.get(key);
+  if (!geo) {
+    const r = Math.min(w, h, d) * 0.22;
+    geo = r > 0.002 ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d);
+    boxCache.set(key, geo);
+  }
+  return geo;
+}
+
 function B(w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, p: THREE.Object3D, rx = 0, ry = 0, rz = 0) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  const mesh = new THREE.Mesh(roundedBox(w, h, d), m);
   mesh.position.set(x, y, z);
   mesh.rotation.set(rx, ry, rz);
   p.add(mesh);

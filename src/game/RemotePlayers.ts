@@ -1,0 +1,131 @@
+import * as THREE from 'three';
+import { buildRobotModel, Parts } from './Robots';
+import type { Target } from './Enemies';
+import type { WeaponId } from './weapons';
+
+/** Network snapshot of a player, sent ~15 times a second. */
+export interface PState {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  cr: number; // crouch 0/1
+  w: WeaponId;
+  hp: number;
+  al: number; // alive 0/1
+  it: number; // holding interact
+  n: string;
+}
+
+const COLORS = [0xffb21a, 0x5fd0ff, 0xff6ad5, 0x9cff5a];
+
+export class RemotePlayer {
+  id: string;
+  name: string;
+  group = new THREE.Group();
+  parts: Parts;
+  pos = new THREE.Vector3();
+  netPos = new THREE.Vector3();
+  yaw = 0;
+  netYaw = 0;
+  pitch = 0;
+  crouch = 0;
+  alive = true;
+  hp = 100;
+  interact = false;
+  weapon: WeaponId = 'rifle';
+  walk = 0;
+  last = 0;
+  color: number;
+  private tag: THREE.Sprite;
+
+  constructor(id: string, name: string, index: number) {
+    this.id = id;
+    this.name = name;
+    this.color = COLORS[index % COLORS.length];
+    this.parts = buildRobotModel(this.group, 0x4c5238, this.color);
+    this.tag = makeTag(name, this.color);
+    this.tag.position.y = 2.25;
+    this.group.add(this.tag);
+  }
+
+  apply(s: PState) {
+    this.netPos.set(s.x, s.y, s.z);
+    this.netYaw = s.yaw;
+    this.pitch = s.pitch;
+    this.crouch = s.cr;
+    this.weapon = s.w;
+    this.hp = s.hp;
+    this.alive = !!s.al;
+    this.interact = !!s.it;
+    if (s.n && s.n !== this.name) {
+      this.name = s.n;
+      this.group.remove(this.tag);
+      this.tag = makeTag(s.n, this.color);
+      this.tag.position.y = 2.25;
+      this.group.add(this.tag);
+    }
+    this.last = performance.now();
+  }
+
+  update(dt: number, time: number) {
+    const before = this.pos.clone();
+    if (this.pos.lengthSq() === 0) this.pos.copy(this.netPos);
+    this.pos.lerp(this.netPos, Math.min(1, dt * 14));
+    let d = this.netYaw - this.yaw;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    this.yaw += d * Math.min(1, dt * 14);
+    const speed = before.distanceTo(this.pos) / Math.max(dt, 1e-3);
+    const moving = speed > 0.5;
+    if (moving) this.walk += dt * speed * 1.6;
+    const P = this.parts;
+    this.group.position.copy(this.pos);
+    // player yaw faces -Z at 0; the model faces +Z
+    this.group.rotation.y = this.yaw + Math.PI;
+    const swing = moving ? Math.sin(this.walk) * 0.55 : 0;
+    P.legL.rotation.x = swing;
+    P.legR.rotation.x = -swing;
+    P.kneeL.rotation.x = moving ? Math.max(0, -Math.sin(this.walk)) * 0.7 : 0;
+    P.kneeR.rotation.x = moving ? Math.max(0, Math.sin(this.walk)) * 0.7 : 0;
+    const crouchDrop = this.crouch ? 0.4 : 0;
+    P.hips.position.y = 0.95 - crouchDrop + (moving ? Math.abs(Math.cos(this.walk)) * 0.04 : Math.sin(time * 2) * 0.006);
+    if (this.crouch) {
+      P.kneeL.rotation.x = 1.1;
+      P.kneeR.rotation.x = 1.1;
+      P.legL.rotation.x = -0.6 + swing * 0.3;
+      P.legR.rotation.x = -0.6 - swing * 0.3;
+    }
+    P.torso.rotation.x = -this.pitch * 0.8;
+    this.group.visible = this.alive;
+    P.visor.emissiveIntensity = this.interact ? 4 + Math.sin(time * 20) * 2 : 4;
+  }
+
+  /** World position of the gun muzzle (for tracers). */
+  muzzle() {
+    return this.parts.muzzle.getWorldPosition(new THREE.Vector3());
+  }
+
+  target(): Target {
+    return { id: this.id, pos: this.pos, eyeY: this.pos.y + (this.crouch ? 1.0 : 1.62), alive: this.alive };
+  }
+}
+
+function makeTag(name: string, color: number) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.font = 'bold 30px Bahnschrift, Arial Narrow, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  const w = Math.min(250, ctx.measureText(name).width + 24);
+  ctx.fillRect(128 - w / 2, 10, w, 42);
+  ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
+  ctx.fillText(name, 128, 42);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+  s.scale.set(1.2, 0.3, 1);
+  s.renderOrder = 20;
+  return s;
+}

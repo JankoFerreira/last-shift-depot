@@ -1,6 +1,6 @@
 # Last Shift
 
-A fast, arcade first-person shooter for desktop browsers. The security drones and patrol robots at a rain-soaked freight terminal have gone rogue. Fight through three arenas with the gun of your choice.
+A first-person shooter for desktop browsers, solo or co-op for up to 4. The security drones and patrol robots at a freight terminal went rogue at the end of the night shift. Your goal: restore power, recover the data, hold the line, and get the last shift out alive across four arenas, each ending in an extraction.
 
 Built with React, TypeScript, Three.js and Vite. Every texture and sound is generated in code at startup, so nothing is downloaded at runtime and the game works offline.
 
@@ -15,15 +15,29 @@ npm run dev
 
 Open http://localhost:5173, pick a difficulty and a primary weapon, then click **PLAY**.
 
+For co-op in development, also run the game server in a second terminal: `npm run dev:server` (port 3001; Vite proxies `/ws` to it).
+
 ### Playable build
 
 ```bash
 npm run build          # multi-file build in dist/
-npm run preview        # serves dist/ at http://localhost:4173
-npm run build:single   # one self-contained file: dist-single/index.html (opens by double-click)
+npm run preview        # Node server: serves dist/ plus the co-op WebSocket at http://localhost:4173
+npm run build:single   # one self-contained file: dist-single/index.html (solo only; opens by double-click)
 ```
 
-A `Dockerfile` and `nginx.conf` are included for hosting the build as a static site (used for the Coolify deploy).
+`npm start` runs the production server (`server/index.mjs`, port from `PORT`, default 80). The `Dockerfile` builds the game and runs that server, which is what the Coolify deploy uses.
+
+## Co-op
+
+Choose **CO-OP** on the menu, enter a callsign and click **CREATE ROOM**. Share the 4-letter code or the invite link (`/?room=CODE`). Up to 4 players. The host picks the difficulty and starts the mission.
+
+- The host's browser runs the enemies and objectives. Everyone else sends their position, shots and hits, so hit registration feels instant on your own screen.
+- Enemy pressure scales with squad size.
+- If you go down, you spectate a teammate and respawn after 10 seconds. The mission fails only if the whole squad is down at once.
+- Extraction needs every living player inside the zone.
+- If the host leaves, the room hands host to someone else, though the current arena state starts fresh for the new host.
+
+The server is a small relay (rooms, codes, message forwarding) and holds no game state.
 
 ## Controls
 
@@ -33,6 +47,7 @@ A `Dockerfile` and `nginx.conf` are included for hosting the build as a static s
 | Mouse | Look |
 | Left click | Fire (semi-autos: one click = one shot; automatics fire while held) |
 | Right click | Aim down sights (scope on the marksman rifle) |
+| E (hold) | Repair a generator |
 | Space | Jump |
 | Shift | Sprint |
 | C | Crouch (hold). Sprint + C = slide |
@@ -56,7 +71,7 @@ A `Dockerfile` and `nginx.conf` are included for hosting the build as a static s
 
 You pick your primary on the menu, and can swap it in the **Armory** between arenas. Spare ammo is unlimited. Aiming tightens your spread, zooms in and slows your movement. Moving, jumping and sustained fire widen your spread, and the crosshair shows by how much.
 
-**Grenades:** you start with 3 (max 4). You get +1 per wave cleared, and the amber crate in each arena refills you to 4. They bounce, blink faster as the fuse runs out, and their blast damages everything in about 6.5 m, you included.
+**Grenades:** you start with 3 (max 4). The amber crate in each arena refills you to 4. They bounce, blink faster as the fuse runs out, and their blast damages everything in about 6.5 m, you included.
 
 ## Enemies
 
@@ -64,21 +79,34 @@ You pick your primary on the menu, and can swap it in the **Armory** between are
 - **Heavy drone (amber):** keeps its distance, then flashes amber and charges in a straight line. Sidestep it, then shoot it while it sputters, when hits do double damage.
 - **Patrol robot (white, cyan visor):** walks the arena using pathfinding, hunts for a firing position with line of sight, and paints you with a **red laser** before firing a 3-shot burst of bolts. You can dodge the bolts. Breaking line of sight (crouching behind cover counts) cancels the shot. Headshots do double damage.
 
-Enemies come only through gates. A gate's lamps flash and its alarm sounds before each spawn.
+Enemies come only through gates. A gate's lamps flash and its alarm sounds before each spawn. Pressure builds as you get closer to finishing the objective, and a final assault hits during extraction.
 
-## Arenas
+**Red barrels** explode when shot and damage everything nearby, you included.
 
-1. **Freight Depot:** loading dock, an abandoned forklift, a container loop, and a dock-to-container leap.
-2. **Rail Yard:** two tracks of boxcars with gaps to cross, flatcars to jump onto, a station platform, and a gantry crane.
-3. **Dockside Terminal:** a container maze under a ship-to-shore crane, a raised catwalk, and the quay edge.
+## Scoring, streaks and Overdrive
 
-Each arena has 3 waves with a short breather between them. Clear an arena to reach the Armory (guns refilled, +25 health), then deploy to the next. Clear all three to win.
+- Kills within 3 seconds of each other build a **streak**. Every 3 kills in a streak raises your score multiplier, up to ×5.
+- Quick multi-kills trigger **DOUBLE / TRIPLE / MULTI KILL** callouts.
+- Kills fill the **Overdrive** meter. When it's full you get 8 seconds of +50% damage, faster fire and no ammo use.
+- In solo, completing an objective and the last kill of the final assault play in slow motion.
+- Completing objectives and extracting give big bonuses.
+
+## Arenas and objectives
+
+| # | Arena | Objective | Extraction |
+| --- | --- | --- | --- |
+| 1 | **Freight Depot**: loading dock, forklift, container loop, the dock-to-container leap | Repair 3 generators (hold E) | North gate |
+| 2 | **Outskirts**: open fields at dusk, a farmhouse, barn with loft, tractor, wrecks, treelines | Recover 4 data drives hidden around the farm | The truck on the road |
+| 3 | **Rail Yard**: boxcars, flatcars, station platform, gantry crane | Hold the signal box zone | The locomotive |
+| 4 | **Dockside Terminal**: container maze under a ship-to-shore crane | Defend the uplink while it calls the boat | The boat at the quay |
+
+On-screen markers point to each objective and to the extraction point. After extracting you reach the **Armory** (guns refilled, a health top-up, swap your primary) before deploying to the next arena. Extracting from the docks wins the game.
 
 ## Difficulty
 
 | | Easy | Moderate | Hard | Expert |
 | --- | --- | --- | --- | --- |
-| Enemy count | ×0.7 | ×1 | ×1.25 | ×1.5 |
+| Enemy pressure | ×0.7 | ×1 | ×1.25 | ×1.5 |
 | Enemy health | ×0.75 | ×1 | ×1.3 | ×1.6 |
 | Damage to you | ×0.5 | ×1 | ×1.4 | ×2 |
 | Robot accuracy / reaction | low / slow | medium | high | very high / fast |
@@ -86,7 +114,11 @@ Each arena has 3 waves with a short breather between them. Clear an arena to rea
 
 Best scores are saved separately for each difficulty in `localStorage`.
 
-## Automated playtest
+## Graphics
+
+**Low / Medium / High** on the menu and pause screen set render resolution, shadows, bloom, the film-grain and lens pass, and grass density in the Outskirts.
+
+## Automated tests
 
 `tests/playtest.mjs` drives the real game in Chrome with real keyboard and mouse input. It covers:
 
@@ -96,14 +128,28 @@ Best scores are saved separately for each difficulty in `localStorage`.
 - robots: laser telegraph, bolts, headshots, and crouching behind cover
 - grenades and the refill crate
 - the heavy drone's charge, the dodge, and the recovery double damage
-- the medkit, pause, and death with one-click restart
-- difficulty scaling
-- progression through all three arenas via the Armory to victory
+- the medkit and pause
+- explosive barrels, streak multiplier, callouts, and Overdrive
+- repairing a generator with E
+- death with one-click restart, and difficulty scaling
+- the full mission: objective, extraction and the Armory in all four arenas through to victory
+
+`tests/coop.mjs` opens two browsers and covers:
+
+- the lobby: create a room, join by invite link, and the bad-code error
+- the host starting the mission and the client seeing the host's drones
+- avatars moving on both screens
+- a client's hit killing an enemy on the host and being credited
+- the shared score
+- damage routing, going down, spectating and respawning
+- shared objective progress
+- extraction waiting for everyone, and the host deploying the squad to the next arena
 
 ```bash
 npx playwright install chromium   # one-time browser download for the test runner
 npm run build && npm run preview  # terminal 1
 npm test                          # terminal 2 — screenshots land in test-shots/
+npm run test:coop                 # two-browser co-op check
 ```
 
 Optional environment variables: `GAME_URL`, `CHROME_PATH` and `SHOTS_DIR`. The test adds `?test=1` to the URL, which skips mouse capture and fullscreen (headless browsers can't do either) and exposes `window.__lastShift`.
@@ -111,12 +157,18 @@ Optional environment variables: `GAME_URL`, `CHROME_PATH` and `SHOTS_DIR`. The t
 ## Project layout
 
 ```
+server/index.mjs     static file server + co-op WebSocket relay (rooms, host migration)
 src/
-  App.tsx            React UI: menu (difficulty + loadout), HUD, pause, armory, victory / game over
+  App.tsx            React UI: menu, co-op lobby, HUD (objective, streak, Overdrive, team), pause, armory, end screens
   styles.css
   game/
-    Game.ts          renderer, post-processing, loop, arenas, waves, shooting, grenades, scoring, fullscreen/keyboard lock
-    arenas.ts        the three arena layouts, palettes and wave plans
+    Game.ts          renderer, post FX, loop, enemy pressure, objectives flow, shooting, scoring, co-op host/client sync
+    arenas.ts        the four arena layouts, objectives, extraction points and pressure tuning
+    outskirts.ts     the open-field farm arena: buildings, trees, grass, dusk lighting
+    Objectives.ts    generators, data drives, hold zones and extraction (visuals + logic)
+    Net.ts           WebSocket client for co-op rooms
+    RemotePlayers.ts teammate avatars with name tags
+    settings.ts      graphics quality presets
     World.ts         arena builder: colliders, gates, floodlights, rain, pickups
     Player.ts        movement, jump, crouch, slide, collisions, camera feel
     Viewmodel.ts     first-person guns: switching, firing modes, ADS, recoil springs, reloads
@@ -129,5 +181,6 @@ src/
     Audio.ts         synthesised sound effects, positional audio, reverb
     textures.ts      procedural canvas textures
     physics.ts       AABB / ray / sphere helpers
-tests/playtest.mjs   automated playtest
+tests/playtest.mjs   automated solo playtest
+tests/coop.mjs       two-browser co-op test
 ```

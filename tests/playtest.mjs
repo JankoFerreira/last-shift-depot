@@ -82,7 +82,7 @@ const aimAt = (target) =>
     g.player.pitch = Math.atan2(dy, Math.hypot(dx, dz)) - g.player.recoilPitch;
     return Math.hypot(dx, dy, dz);
   }, target);
-const hudText = (id) => page.locator(`[data-testid=${id}]`).innerText();
+const hudText = async (id) => ((await page.locator(`[data-testid=${id}]`).count()) ? page.locator(`[data-testid=${id}]`).first().innerText() : '');
 async function click() {
   await page.mouse.down();
   await frames(1);
@@ -489,41 +489,113 @@ try {
   await frames(3);
   check('Resume button resumes', (await st(() => window.__lastShift.state)) === 'playing');
 
-  // ---------------------------------------------------------------- 8. Death -> game over -> one-click restart
+  // ---------------------------------------------------------------- 8. Fun systems: barrels, combo, overdrive
+  await G(() => {
+    const g = window.__lastShift;
+    g.debug.freezeEnemies = true;
+    g.enemies.clear();
+    g.robots.clear();
+    g.pending = [];
+  });
+  await place(20, 0, 14, 0);
+  const barrel = await st(() => {
+    const g = window.__lastShift;
+    const i = g.world.barrels.findIndex((b) => b.explosive && b.alive);
+    const b = g.world.barrels[i];
+    g.enemies.spawn('rusher', b.pos.clone().setY(1.6).add({ x: 1.5, y: 0, z: 0 }), b.pos.clone().setY(1.6), 1);
+    const d = g.enemies.drones[0];
+    d.state = 'chase';
+    const k0 = g.kills;
+    g.damageBarrel(i, 999, g.localId);
+    return { gone: !b.alive, droneDead: !g.enemies.drones.includes(d) || d.hp <= 0, kills: g.kills - k0 };
+  });
+  check('Red barrels explode and take out nearby drones', barrel.gone && barrel.droneDead && barrel.kills >= 1, JSON.stringify(barrel));
+  const fun = await st(() => {
+    const g = window.__lastShift;
+    g.overdrive = 0;
+    g.overdriveT = 0;
+    const s0 = g.score;
+    const callouts = new Set();
+    let maxMult = 1;
+    for (let i = 0; i < 14; i++) {
+      g.enemies.spawn('rusher', g.player.pos.clone().add({ x: 0, y: 1.6, z: -8 }), g.player.pos.clone().add({ x: 0, y: 1.6, z: -6 }), 1);
+      const d = g.enemies.drones[g.enemies.drones.length - 1];
+      d.state = 'chase';
+      g.creditTo = g.localId;
+      g.enemies.damage(d, 9999, d.pos);
+      g.runTime += 0.25;
+      callouts.add(g.callout);
+      maxMult = Math.max(maxMult, g.comboMult);
+    }
+    return { od: g.overdriveT > 0, vmOd: g.vm.overdrive, combo: g.combo, maxMult, gained: g.score - s0, callouts: [...callouts] };
+  });
+  check('Kill streak builds a score multiplier', fun.combo >= 10 && fun.maxMult >= 3, `streak ${fun.combo}, multiplier x${fun.maxMult}, +${fun.gained}`);
+  check('Multi-kills trigger callouts and the streak fills Overdrive', fun.callouts.includes('DOUBLE KILL') && fun.od && fun.vmOd, fun.callouts.join(', '));
+  const odAmmo = await st(() => window.__lastShift.vm.currentAmmo);
+  await page.mouse.down();
+  await gameSeconds(0.4);
+  await page.mouse.up();
+  check('Overdrive: firing costs no ammo', (await st(() => window.__lastShift.vm.currentAmmo)) === odAmmo);
+  await G(() => {
+    const g = window.__lastShift;
+    g.enemies.clear();
+    g.overdriveT = 0.01;
+  });
+
+  // ---------------------------------------------------------------- 9. Objective: repair a generator with E
   await G(() => {
     const g = window.__lastShift;
     g.debug.freezeWaves = false;
+    g.debug.freezeEnemies = true;
+    g.debugToPoint(1);
+  });
+  await gameSeconds(0.2);
+  check('Standing at a generator shows the HOLD E prompt', (await hudText('prompt')).includes('HOLD E'));
+  await page.keyboard.down('KeyE');
+  await gameSeconds(2.0);
+  const midRepair = await st(() => window.__lastShift.objectives.progress[1]);
+  await page.keyboard.up('KeyE');
+  await gameSeconds(1.0);
+  const paused = await st(() => window.__lastShift.objectives.progress[1]);
+  check('Holding E repairs; letting go stops progress', midRepair > 0.15 && midRepair < 1 && Math.abs(paused - midRepair) < 0.01, `progress ${midRepair.toFixed(2)} → ${paused.toFixed(2)}`);
+  await page.keyboard.down('KeyE');
+  await page.waitForFunction(() => window.__lastShift.objectives.done >= 1, null, { polling: 'raf', timeout: 120000 });
+  await page.keyboard.up('KeyE');
+  check('Generator comes online and the objective panel counts it', (await page.locator('[data-testid=objective]').getAttribute('data-done')) === '1');
+  await shot('13-generator');
+
+  // ---------------------------------------------------------------- 10. Death -> game over -> one-click restart
+  await G(() => {
+    const g = window.__lastShift;
+    g.debug.freezeEnemies = false;
     g.player.health = 15;
   });
   await place(12, 0, 10, 0);
   await page.waitForFunction(() => window.__lastShift.state === 'gameover', null, { polling: 'raf', timeout: 240000 });
   await page.waitForSelector('[data-testid=end-title]');
   await sleep(500);
-  await shot('13-game-over');
+  await shot('14-game-over');
   const endText = await page.locator('.screen.end').innerText();
   check('Death shows game over with score, accuracy and best', (await hudText('end-title')) === 'TAKEN DOWN' && /Accuracy/i.test(endText) && /Best/i.test(endText));
   check('Best score saved per difficulty', Number(await st(() => localStorage.getItem('lastShift.best.moderate'))) > 0);
   await page.click('[data-testid=restart]');
   await frames(4);
-  const fresh = await st(() => ({ s: window.__lastShift.state, h: window.__lastShift.player.health, a: window.__lastShift.arena, w: window.__lastShift.wave, sc: window.__lastShift.score, g: window.__lastShift.grenades }));
-  check('One click restarts a fresh run', fresh.s === 'playing' && fresh.h === 100 && fresh.a === 0 && fresh.w === 0 && fresh.sc === 0 && fresh.g === 3, JSON.stringify(fresh));
+  const fresh = await st(() => ({ s: window.__lastShift.state, h: window.__lastShift.player.health, a: window.__lastShift.arena, o: window.__lastShift.objectives.done, sc: window.__lastShift.score, g: window.__lastShift.grenades }));
+  check('One click restarts a fresh run', fresh.s === 'playing' && fresh.h === 100 && fresh.a === 0 && fresh.o === 0 && fresh.sc === 0 && fresh.g === 3, JSON.stringify(fresh));
 
-  // ---------------------------------------------------------------- 9. Difficulty scaling
-  const diffInfo = {};
+  // ---------------------------------------------------------------- 11. Difficulty scaling
+  const dd = {};
   for (const d of ['easy', 'expert']) {
-    await G((d) => window.__lastShift.start(d, 'rifle'), d);
-    await frames(3);
-    diffInfo[d] = await st(() => {
-      const g = window.__lastShift;
-      return { remaining: g.remaining, hpMul: g.diff.enemyHp, dmg: g.diff.enemyDamage };
-    });
+    await G((d) => window.__lastShift.setDifficulty(d), d);
+    dd[d] = await st(() => ({ count: window.__lastShift.diff.count, hp: window.__lastShift.diff.enemyHp, dmg: window.__lastShift.diff.enemyDamage }));
   }
-  check('Easy vs Expert: more enemies, tougher and harder-hitting on Expert', diffInfo.expert.remaining > diffInfo.easy.remaining && diffInfo.expert.hpMul > diffInfo.easy.hpMul && diffInfo.expert.dmg > diffInfo.easy.dmg, JSON.stringify(diffInfo));
+  check('Easy vs Expert: more pressure, tougher and harder-hitting on Expert', dd.expert.count > dd.easy.count && dd.expert.hp > dd.easy.hp && dd.expert.dmg > dd.easy.dmg, JSON.stringify(dd));
   await G(() => window.__lastShift.start('moderate', 'rifle'));
 
-  // ---------------------------------------------------------------- 10. Arena progression: clear all three arenas
+  // ---------------------------------------------------------------- 12. Full mission: objective -> extraction in all four arenas
   await G(() => (window.__lastShift.debug.invulnerable = true));
   const visited = [];
+  const phases = [];
   let armorySeen = 0;
   const start = Date.now();
   while (Date.now() - start < 900000) {
@@ -532,13 +604,13 @@ try {
     if (s === 'intermission') {
       armorySeen++;
       await page.waitForSelector('[data-testid=continue]');
-      await shot(`14-armory-${armorySeen}`);
-      await page.click(armorySeen === 1 ? '[data-testid=weapon-shotgun]' : '[data-testid=weapon-smg]');
+      await shot(`15-armory-${armorySeen}`);
+      await page.click(['[data-testid=weapon-shotgun]', '[data-testid=weapon-smg]', '[data-testid=weapon-marksman]'][armorySeen - 1]);
       await page.click('[data-testid=continue]');
       await frames(5);
       const info = await st(() => ({ a: window.__lastShift.arena, w: window.__lastShift.vm.slots[0] }));
       visited.push(`A${info.a + 1}:${info.w}`);
-      await shot(`15-arena-${info.a + 1}`);
+      await shot(`16-arena-${info.a + 1}`);
       continue;
     }
     if (s !== 'playing') {
@@ -546,18 +618,24 @@ try {
       continue;
     }
     if (!visited.length) visited.push(`A${(await st(() => window.__lastShift.arena)) + 1}:rifle`);
-    await G(() => {
-      const g = window.__lastShift;
-      for (const d of [...g.enemies.drones]) if (d.state !== 'enter') g.enemies.damage(d, 9999, d.pos);
-      for (const r of [...g.robots.robots]) if (r.state !== 'enter') g.robots.damage(r, 9999, r.pos, false);
-    });
+    const ph = await st(() => window.__lastShift.objectives.phase);
+    if (ph === 'objective') await G(() => window.__lastShift.debugCompleteObjective());
+    else if (ph === 'extract') {
+      if (!phases.includes(await st(() => window.__lastShift.arena))) {
+        phases.push(await st(() => window.__lastShift.arena));
+        await gameSeconds(0.3);
+        await shot(`17-extract-${phases.length}`);
+      }
+      await G(() => window.__lastShift.debugToExtraction());
+    }
     await gameSeconds(0.3);
   }
   await page.waitForSelector('[data-testid=end-title]', { timeout: 30000 });
   await sleep(400);
-  await shot('16-victory');
-  check('Clearing an arena opens the armory; Deploy moves on with the new gun', armorySeen === 2 && visited.join(' ') === 'A1:rifle A2:shotgun A3:smg', visited.join(' '));
-  check('Clearing all three arenas ends in victory', (await hudText('end-title')) === 'DEPOT SECURED');
+  await shot('18-victory');
+  check('Completing an objective switches to extraction in every arena', phases.length === 4, `extraction phases seen: ${phases.join(',')}`);
+  check('Extracting opens the armory; Deploy moves on with the new gun', armorySeen === 3 && visited.join(' ') === 'A1:rifle A2:shotgun A3:smg A4:marksman', visited.join(' '));
+  check('Extracting from the last arena ends in victory', (await hudText('end-title')) === 'THE LAST SHIFT GOT OUT');
   await page.click('[data-testid=restart]');
   await frames(3);
   check('Play again from victory restarts in arena 1', (await st(() => window.__lastShift.state)) === 'playing' && (await st(() => window.__lastShift.arena)) === 0);

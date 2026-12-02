@@ -3,12 +3,14 @@ import { Game, HudState } from './game/Game';
 import { DIFFICULTIES, DIFFICULTY_ORDER, DifficultyId } from './game/difficulty';
 import { PRIMARIES, WEAPONS, WeaponId } from './game/weapons';
 import { ARENAS } from './game/arenas';
+import { Quality } from './game/settings';
 
 const CONTROLS: [string, string][] = [
   ['WASD', 'Move'],
   ['Mouse', 'Look'],
   ['Left click', 'Fire'],
   ['Right click', 'Aim'],
+  ['E (hold)', 'Repair / interact'],
   ['Space', 'Jump'],
   ['Shift', 'Sprint'],
   ['C', 'Crouch / slide'],
@@ -74,18 +76,54 @@ function Loadout({ value, onChange }: { value: WeaponId; onChange: (w: WeaponId)
   );
 }
 
-function DifficultyPicker({ value, onChange }: { value: DifficultyId; onChange: (d: DifficultyId) => void }) {
+function DifficultyPicker({ value, onChange, locked }: { value: DifficultyId; onChange: (d: DifficultyId) => void; locked?: boolean }) {
   return (
     <div className="difficulty">
-      <div className="section-label">DIFFICULTY</div>
+      <div className="section-label">DIFFICULTY{locked ? ' · SET BY HOST' : ''}</div>
       <div className="seg">
         {DIFFICULTY_ORDER.map((id) => (
-          <button key={id} className={value === id ? 'sel' : ''} data-testid={`diff-${id}`} onClick={() => onChange(id)}>
+          <button key={id} disabled={locked} className={value === id ? 'sel' : ''} data-testid={`diff-${id}`} onClick={() => onChange(id)}>
             {DIFFICULTIES[id].label}
           </button>
         ))}
       </div>
       <div className="wblurb dim">{DIFFICULTIES[value].blurb}</div>
+    </div>
+  );
+}
+
+function QualityPicker({ value, onChange }: { value: Quality; onChange: (q: Quality) => void }) {
+  return (
+    <div className="quality">
+      <span>Graphics</span>
+      <div className="seg small">
+        {(['low', 'medium', 'high'] as Quality[]).map((q) => (
+          <button key={q} className={value === q ? 'sel' : ''} data-testid={`quality-${q}`} onClick={() => onChange(q)}>
+            {q.toUpperCase()}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Team({ hud }: { hud: HudState }) {
+  if (!hud.coop) return null;
+  return (
+    <div className="team" data-testid="team">
+      {hud.team.map((m) => (
+        <div key={m.id} className={`mate ${m.alive ? '' : 'down'} ${m.you ? 'you' : ''}`}>
+          <span className="mname">
+            {m.host && <i className="crown">★</i>}
+            {m.name}
+            {m.you ? ' (you)' : ''}
+          </span>
+          <span className="mhp">
+            <i style={{ width: `${m.alive ? Math.max(0, m.hp) : 0}%` }} />
+          </span>
+          <span className="mk">{m.alive ? `${m.kills}` : 'DOWN'}</span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -100,12 +138,20 @@ export default function App() {
   const thrRef = useRef<HTMLDivElement>(null);
   const xhRef = useRef<HTMLDivElement>(null);
   const scopeRef = useRef<HTMLDivElement>(null);
+  const markRef = useRef<HTMLDivElement>(null);
+  const odRef = useRef<HTMLDivElement>(null);
   const [hud, setHud] = useState<HudState | null>(null);
   const [error, setError] = useState('');
   const [sens, setSens] = useState(2.2);
   const [diff, setDiff] = useState<DifficultyId>('moderate');
   const [primary, setPrimary] = useState<WeaponId>('rifle');
   const [fullscreen, setFullscreen] = useState(true);
+  const [mode, setMode] = useState<'solo' | 'coop'>('solo');
+  const [name, setName] = useState('Operator');
+  const [code, setCode] = useState('');
+  const [netErr, setNetErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let game: Game;
@@ -124,12 +170,23 @@ export default function App() {
       threats: thrRef.current!,
       crosshair: xhRef.current!,
       scope: scopeRef.current!,
+      markers: markRef.current!,
+      overdrive: odRef.current!,
     });
     setSens(+(game.player.sensitivity * 1000).toFixed(1));
     setDiff(game.diff.id);
     setPrimary(game.primary);
     setFullscreen(game.fullscreenPref);
-    const unsub = game.subscribe(setHud);
+    setName(game.playerName);
+    const room = new URLSearchParams(location.search).get('room');
+    if (room) {
+      setMode('coop');
+      setCode(room.toUpperCase().slice(0, 4));
+    }
+    const unsub = game.subscribe((h) => {
+      setHud(h);
+      if (h.coop && !h.isHost) setDiff(h.difficulty);
+    });
     return () => {
       unsub();
       game.dispose();
@@ -141,12 +198,35 @@ export default function App() {
   const playing = s === 'playing' || s === 'paused';
   const hpPct = hud ? Math.max(0, hud.health) : 100;
   const lowAmmo = hud && !hud.reloading && hud.ammo <= Math.max(2, Math.floor(hud.magSize * 0.2));
+  const inRoom = !!hud?.coop;
+  const waitingForHost = inRoom && !hud?.isHost;
+
+  const joinRoom = async (m: 'create' | 'join') => {
+    setNetErr('');
+    setBusy(true);
+    g().setName(name);
+    try {
+      await g().connect(m, code.trim().toUpperCase());
+    } catch (e) {
+      setNetErr(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+
+  const shareLink = hud?.roomCode ? `${location.origin}/?room=${hud.roomCode}` : '';
+
+  const objLine = (h: HudState) => {
+    if (h.objPhase === 'extract') return `EXTRACT: ${h.extractionLabel}`;
+    if (h.objType === 'hold') return `${h.objNoun} ${h.objProgress}%`;
+    return `${h.objNoun} ${h.objDone}/${h.objTotal}`;
+  };
 
   return (
     <div className="app">
       <div ref={mountRef} className="mount" />
 
       {/* per-frame elements driven directly by the game */}
+      <div ref={odRef} className="overdrive-glow" />
       <div ref={scopeRef} className="scope" style={{ display: 'none' }}>
         <div className="scope-hole" />
         <i className="sx" />
@@ -154,6 +234,7 @@ export default function App() {
         <i className="sdot" />
       </div>
       <div ref={vigRef} className="vignette" />
+      <div ref={markRef} className="markers" style={{ display: s === 'playing' ? 'block' : 'none' }} />
       <div ref={thrRef} className="threats" style={{ display: s === 'playing' ? 'block' : 'none' }} />
       <div ref={mkRef} className="medkit-marker" style={{ display: 'none' }}>
         <span className="mk-cross">+</span>
@@ -176,42 +257,62 @@ export default function App() {
 
       {playing && hud && (
         <div className="hud">
-          <div className="hud-top">
-            <div className="arena">
-              <span className="lbl">
-                ARENA {hud.arena}/{hud.totalArenas}
-              </span>
-              <span className="aname">{hud.arenaName}</span>
+          <div className={`objective ${hud.objPhase}`} data-testid="objective" data-phase={hud.objPhase} data-done={hud.objDone} data-progress={hud.objProgress}>
+            <div className="o-arena">
+              ARENA {hud.arena}/{hud.totalArenas} · {hud.arenaName.toUpperCase()}
             </div>
-            <div className="sep" />
-            <div className="wave">
-              <span className="lbl">WAVE</span>
-              <span className="val" data-testid="wave">
-                {hud.wave}
-                <small>/{hud.totalWaves}</small>
-              </span>
+            <div className="o-title">{hud.objPhase === 'extract' ? 'GET TO EXTRACTION' : hud.objTitle}</div>
+            <div className="o-line">{objLine(hud)}</div>
+            <div className="o-bar">
+              <i style={{ width: `${hud.objPhase === 'extract' ? 100 : hud.objProgress}%` }} />
             </div>
-            <div className="sep" />
-            <div className="remaining">
-              <span className="lbl">HOSTILES</span>
-              <span className="val" data-testid="remaining">
-                {hud.remaining}
-              </span>
+            <div className="o-hostiles">
+              HOSTILES <b data-testid="remaining">{hud.remaining}</b>
             </div>
           </div>
           <div className="score">
             <span className="lbl">SCORE · {DIFFICULTIES[hud.difficulty].label.toUpperCase()}</span>
-            <span className="val">{hud.score.toLocaleString()}</span>
+            <span className="val" data-testid="score">
+              {hud.score.toLocaleString()}
+            </span>
+            {hud.combo > 1 && (
+              <span className="combo" key={hud.combo} data-testid="combo">
+                {hud.combo} STREAK{hud.comboMult > 1 ? ` · x${hud.comboMult}` : ''}
+              </span>
+            )}
+            {hud.coop && <span className="room">ROOM {hud.roomCode}</span>}
           </div>
+          <Team hud={hud} />
           {hud.banner || hud.bannerSub ? (
-            <div className="banner" key={hud.banner}>
+            <div className="banner" key={hud.banner + hud.bannerSub}>
               {hud.banner && <div className="b-title">{hud.banner}</div>}
               {hud.bannerSub && <div className="b-sub">{hud.bannerSub}</div>}
             </div>
           ) : null}
+          {hud.calloutId > 0 && (
+            <div className="callout" key={`c${hud.calloutId}`}>
+              {hud.callout}
+            </div>
+          )}
           {hud.popupId > 0 && (
             <div className="popup" key={hud.popupId}>
               {hud.popup}
+            </div>
+          )}
+          {hud.prompt && (
+            <div className="prompt" data-testid="prompt">
+              <span>{hud.prompt}</span>
+              <div className="p-bar">
+                <i style={{ width: `${hud.promptProgress}%` }} />
+              </div>
+            </div>
+          )}
+          {hud.dead && (
+            <div className="downed" data-testid="downed">
+              <b>YOU ARE DOWN</b>
+              <span>
+                Respawning in {hud.respawnIn}s{hud.spectating ? ` · watching ${hud.spectating}` : ''}
+              </span>
             </div>
           )}
           <div className={`health ${hpPct <= 35 ? 'low' : ''}`}>
@@ -231,6 +332,12 @@ export default function App() {
               ))}
               <span>G</span>
             </div>
+            <div className={`od ${hud.overdriveActive ? 'active' : ''}`} data-testid="overdrive">
+              <span>{hud.overdriveActive ? 'OVERDRIVE' : 'OVERDRIVE'}</span>
+              <div className="od-bar">
+                <i style={{ width: `${hud.overdrive}%` }} />
+              </div>
+            </div>
           </div>
           <div className={`ammo ${hud.reloading ? 'reloading' : ''} ${hud.ammo === 0 ? 'empty' : ''}`}>
             <div className="slots">
@@ -242,7 +349,7 @@ export default function App() {
             </div>
             <div className="ammo-row">
               <span className="val" data-testid="ammo">
-                {hud.ammo}
+                {hud.overdriveActive ? '∞' : hud.ammo}
               </span>
               <span className="reserve">/ ∞</span>
             </div>
@@ -263,11 +370,78 @@ export default function App() {
         <div className="screen menu">
           <div className="panel wide">
             <div className="stripe" />
-            <div className="kicker">3 ARENAS · DRONES · ROBOTS · RAIN</div>
+            <div className="kicker">4 ARENAS · OBJECTIVES · EXTRACTION · CO-OP FOR 4</div>
             <h1>LAST SHIFT</h1>
-            <p className="tag">The depot's security drones and patrol robots went rogue at the end of the night shift. Fight through three arenas.</p>
+            <p className="tag">
+              The depot's drones and patrol robots went rogue at the end of the night shift. Restore power, recover the data, hold the line, and get the last shift out alive.
+            </p>
+            <div className="seg mode">
+              <button className={mode === 'solo' ? 'sel' : ''} data-testid="mode-solo" onClick={() => setMode('solo')} disabled={inRoom}>
+                SOLO
+              </button>
+              <button className={mode === 'coop' ? 'sel' : ''} data-testid="mode-coop" onClick={() => setMode('coop')}>
+                CO-OP
+              </button>
+            </div>
+
+            {mode === 'coop' && !inRoom && (
+              <div className="lobby">
+                <label className="field">
+                  <span>Callsign</span>
+                  <input data-testid="name" value={name} maxLength={16} onChange={(e) => setName(e.target.value)} />
+                </label>
+                <div className="lobby-row">
+                  <button className="primary" data-testid="create-room" disabled={busy} onClick={() => joinRoom('create')}>
+                    CREATE ROOM
+                  </button>
+                  <span className="or">or</span>
+                  <input className="code" data-testid="room-code" placeholder="CODE" value={code} maxLength={4} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+                  <button data-testid="join-room" disabled={busy || code.trim().length !== 4} onClick={() => joinRoom('join')}>
+                    JOIN
+                  </button>
+                </div>
+                {netErr && <div className="neterr">{netErr}</div>}
+              </div>
+            )}
+
+            {inRoom && hud && (
+              <div className="lobby in">
+                <div className="room-head">
+                  <div>
+                    <div className="section-label">ROOM CODE</div>
+                    <div className="bigcode" data-testid="room">
+                      {hud.roomCode}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard?.writeText(shareLink).then(() => setCopied(true));
+                      setTimeout(() => setCopied(false), 1500);
+                    }}
+                  >
+                    {copied ? 'LINK COPIED' : 'COPY INVITE LINK'}
+                  </button>
+                </div>
+                <div className="roster" data-testid="roster" data-count={hud.team.length}>
+                  {hud.team.map((m) => (
+                    <div key={m.id} className="rp">
+                      {m.host && <i className="crown">★</i>}
+                      {m.name}
+                      {m.you ? ' (you)' : ''}
+                    </div>
+                  ))}
+                  {Array.from({ length: Math.max(0, 4 - hud.team.length) }).map((_, i) => (
+                    <div key={`e${i}`} className="rp empty">
+                      open slot
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <DifficultyPicker
               value={diff}
+              locked={waitingForHost}
               onChange={(d) => {
                 setDiff(d);
                 g().setDifficulty(d);
@@ -280,9 +454,24 @@ export default function App() {
                 g().setPrimary(w);
               }}
             />
-            <button className="primary" data-testid="play" onClick={() => g().start(diff, primary)}>
-              PLAY
-            </button>
+            {mode === 'solo' && !inRoom && (
+              <button className="primary" data-testid="play" onClick={() => g().start(diff, primary)}>
+                PLAY
+              </button>
+            )}
+            {inRoom && hud?.isHost && (
+              <button className="primary" data-testid="host-start" onClick={() => g().hostStart()}>
+                START MISSION · {hud.team.length} PLAYER{hud.team.length > 1 ? 'S' : ''}
+              </button>
+            )}
+            {waitingForHost && <div className="waiting">Waiting for the host to start the mission…</div>}
+            {inRoom && (
+              <div className="row">
+                <button data-testid="leave-room" onClick={() => g().leaveRoom()}>
+                  LEAVE ROOM
+                </button>
+              </div>
+            )}
             <div className="menu-foot">
               <label className="check">
                 <input
@@ -295,6 +484,7 @@ export default function App() {
                 />
                 Play fullscreen (also lets Ctrl crouch safely)
               </label>
+              {hud && <QualityPicker value={hud.quality} onChange={(q) => g().setQuality(q)} />}
               {hud && hud.best > 0 && (
                 <span className="best">
                   Best on {DIFFICULTIES[diff].label}: {hud.best.toLocaleString()}
@@ -313,7 +503,10 @@ export default function App() {
                 <i className="dot cyan" /> Robot: red laser = about to fire
               </span>
               <span>
-                <i className="dot green" /> Medkit
+                <i className="dot barrel" /> Red barrel: shoot it
+              </span>
+              <span>
+                <i className="dot green" /> Medkit / extraction
               </span>
             </div>
           </div>
@@ -325,13 +518,14 @@ export default function App() {
           <div className="panel small">
             <div className="stripe" />
             <h2>PAUSED</h2>
+            {hud?.coop && <p className="retry">Co-op keeps running while you're in this menu.</p>}
             {hud?.lockRetry && <p className="retry">The browser needs a moment before it can capture the mouse again. Click Resume.</p>}
             <button className="primary" data-testid="resume" onClick={() => g().resume()}>
               RESUME
             </button>
             <div className="row">
-              <button onClick={() => g().restart()}>RESTART</button>
-              <button onClick={() => g().quitToMenu()}>MAIN MENU</button>
+              {(!hud?.coop || hud.isHost) && <button onClick={() => g().restart()}>RESTART</button>}
+              <button onClick={() => g().quitToMenu()}>{hud?.coop ? 'LEAVE GAME' : 'MAIN MENU'}</button>
             </div>
             <label className="slider">
               <span>Mouse sensitivity</span>
@@ -349,6 +543,7 @@ export default function App() {
               />
               <b>{sens.toFixed(1)}</b>
             </label>
+            {hud && <QualityPicker value={hud.quality} onChange={(q) => g().setQuality(q)} />}
             <Controls ctrl={hud?.ctrlCrouch} />
           </div>
         </div>
@@ -359,12 +554,12 @@ export default function App() {
           <div className="panel wide">
             <div className="stripe" />
             <div className="kicker">
-              ARENA {hud.arena} OF {hud.totalArenas} CLEARED · {DIFFICULTIES[hud.difficulty].label.toUpperCase()}
+              EXTRACTED FROM {hud.arenaName.toUpperCase()} · ARENA {hud.arena} OF {hud.totalArenas} · {DIFFICULTIES[hud.difficulty].label.toUpperCase()}
             </div>
             <h1>ARMORY</h1>
             <div className="stats">
               <div>
-                <span>Score</span>
+                <span>{hud.coop ? 'Team score' : 'Score'}</span>
                 <b>{hud.score.toLocaleString()}</b>
               </div>
               <div>
@@ -380,7 +575,9 @@ export default function App() {
                 <b>{hud.health}</b>
               </div>
             </div>
-            <p className="tag">Guns refilled, +25 health. Swap your primary before you deploy.</p>
+            <p className="tag">
+              Guns refilled and patched up. Next up: <b>{hud.nextArenaName}</b>: {ARENAS[hud.arena]?.objective.brief}
+            </p>
             <Loadout
               value={primary}
               onChange={(w) => {
@@ -388,9 +585,13 @@ export default function App() {
                 g().setPrimary(w);
               }}
             />
-            <button className="primary" data-testid="continue" onClick={() => g().continueToNextArena(primary)}>
-              DEPLOY TO {hud.nextArenaName.toUpperCase()}
-            </button>
+            {waitingForHost ? (
+              <div className="waiting">Pick your gun. The host will deploy the team…</div>
+            ) : (
+              <button className="primary" data-testid="continue" onClick={() => g().continueToNextArena(primary)}>
+                DEPLOY TO {hud.nextArenaName.toUpperCase()}
+              </button>
+            )}
             <div className="sub-stats">Next: {ARENAS[hud.arena]?.subtitle}</div>
           </div>
         </div>
@@ -401,9 +602,9 @@ export default function App() {
           <div className="panel">
             <div className="stripe" />
             <div className="kicker">
-              {s === 'victory' ? `ALL ${hud.totalArenas} ARENAS CLEARED` : `FELL IN ${hud.arenaName.toUpperCase()} · WAVE ${hud.wave}`} · {DIFFICULTIES[hud.difficulty].label.toUpperCase()}
+              {s === 'victory' ? `ALL ${hud.totalArenas} ARENAS · EXTRACTED BY BOAT` : `FELL IN ${hud.arenaName.toUpperCase()}`} · {DIFFICULTIES[hud.difficulty].label.toUpperCase()}
             </div>
-            <h1 data-testid="end-title">{s === 'victory' ? 'DEPOT SECURED' : 'TAKEN DOWN'}</h1>
+            <h1 data-testid="end-title">{s === 'victory' ? 'THE LAST SHIFT GOT OUT' : hud.coop ? 'SQUAD WIPED' : 'TAKEN DOWN'}</h1>
             <div className="stats">
               <div>
                 <span>Score</span>
@@ -426,11 +627,15 @@ export default function App() {
             <div className="sub-stats">
               {hud.hits} hits from {hud.shots} shots · {hud.headshots} headshots · {Math.floor(hud.timeSurvived / 60)}:{String(hud.timeSurvived % 60).padStart(2, '0')}
             </div>
-            <button className="primary" data-testid="restart" onClick={() => g().restart()}>
-              {s === 'victory' ? 'PLAY AGAIN' : 'TRY AGAIN'}
-            </button>
+            {waitingForHost ? (
+              <div className="waiting">Waiting for the host to restart…</div>
+            ) : (
+              <button className="primary" data-testid="restart" onClick={() => g().restart()}>
+                {s === 'victory' ? 'PLAY AGAIN' : 'TRY AGAIN'}
+              </button>
+            )}
             <div className="row">
-              <button onClick={() => g().quitToMenu()}>CHANGE DIFFICULTY / LOADOUT</button>
+              <button onClick={() => g().quitToMenu()}>{hud.coop ? 'LEAVE ROOM' : 'CHANGE DIFFICULTY / LOADOUT'}</button>
             </div>
           </div>
         </div>

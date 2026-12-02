@@ -15,16 +15,29 @@ function glowSprite(color: number, size: number) {
 
 export type DroneType = 'rusher' | 'heavy';
 type State = 'enter' | 'chase' | 'recoil' | 'stalk' | 'windup' | 'charge' | 'recover' | 'dead';
+const STATES: State[] = ['enter', 'chase', 'recoil', 'stalk', 'windup', 'charge', 'recover', 'dead'];
+function angleDiff(a: number, b: number) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
 
 export const RUSHER_COLOR = 0xff2a4a;
 export const HEAVY_COLOR = 0xffa21a;
 
+export interface Target {
+  id: string;
+  pos: THREE.Vector3; // feet
+  eyeY: number;
+  alive: boolean;
+}
+
 export interface EnemyContext {
-  playerPos: THREE.Vector3; // feet
-  playerEyeY: number;
+  targets: Target[];
   colliders: Collider[];
   wave: number; // 1-based
-  onPlayerHit: (damage: number, from: THREE.Vector3, knock: THREE.Vector3) => void;
+  onPlayerHit: (targetId: string, damage: number, from: THREE.Vector3, knock: THREE.Vector3) => void;
 }
 
 // Shared geometry
@@ -71,6 +84,9 @@ export class Drone {
   entry = new THREE.Vector3();
   speed: number;
   glow: THREE.Sprite;
+  puppet = false;
+  netPos = new THREE.Vector3();
+  netRot = new THREE.Euler();
 
   constructor(public type: DroneType, wave: number, diff: Difficulty) {
     if (type === 'rusher') {
@@ -157,8 +173,9 @@ export class EnemyManager {
     return this.drones.length;
   }
 
-  spawn(type: DroneType, at: THREE.Vector3, entry: THREE.Vector3, wave: number) {
+  spawn(type: DroneType, at: THREE.Vector3, entry: THREE.Vector3, wave: number, id?: number) {
     const d = new Drone(type, wave, this.diff);
+    if (id !== undefined) d.id = id;
     d.pos.copy(at);
     d.entry.copy(entry);
     d.group.position.copy(at);
@@ -250,10 +267,25 @@ export class EnemyManager {
     return y;
   }
 
+  private pickTarget(pos: THREE.Vector3, targets: Target[]) {
+    let best: Target | null = null;
+    let bd = Infinity;
+    for (const t of targets) {
+      if (!t.alive) continue;
+      const d = t.pos.distanceToSquared(pos);
+      if (d < bd) {
+        bd = d;
+        best = t;
+      }
+    }
+    return best ?? targets[0];
+  }
+
   update(dt: number, ctx: EnemyContext, time: number) {
-    const p = ctx.playerPos;
-    const chest = this.tmp.set(p.x, ctx.playerEyeY - 0.4, p.z);
     for (const d of [...this.drones]) {
+      const tgt = this.pickTarget(d.pos, ctx.targets);
+      const p = tgt.pos;
+      const chest = this.tmp.set(p.x, tgt.eyeY - 0.4, p.z);
       d.stateT += dt;
       d.cooldown -= dt;
       const toP = new THREE.Vector3().subVectors(chest, d.pos);
@@ -285,7 +317,7 @@ export class EnemyManager {
           desiredY = chest.y + 0.2 + Math.sin(time * 4 + d.phase) * 0.25;
           accel = 16;
           if (dist < d.radius + 0.55) {
-            ctx.onPlayerHit(10 * this.diff.enemyDamage, d.pos.clone(), dirP.clone().multiplyScalar(4));
+            ctx.onPlayerHit(tgt.id, 10 * this.diff.enemyDamage, d.pos.clone(), dirP.clone().multiplyScalar(4));
             d.state = 'recoil';
             d.stateT = 0;
             d.vel.copy(dirP).multiplyScalar(-9).setY(3);
@@ -337,7 +369,7 @@ export class EnemyManager {
           d.vel.copy(d.chargeDir).multiplyScalar(23);
           if (!d.chargeHit && dist < d.radius + 0.5) {
             d.chargeHit = true;
-            ctx.onPlayerHit(28 * this.diff.enemyDamage, d.pos.clone(), d.chargeDir.clone().multiplyScalar(9).setY(4));
+            ctx.onPlayerHit(tgt.id, 28 * this.diff.enemyDamage, d.pos.clone(), d.chargeDir.clone().multiplyScalar(9).setY(4));
           }
           if (d.stateT > d.chargeTime || d.pos.y < 0.5) this.enterRecover(d, 2.2);
         } else if (d.state === 'recover') {
@@ -435,6 +467,12 @@ export class EnemyManager {
       g.rotation.z = Math.sin(time * 9) * 0.35;
       g.rotation.x = 0.25 + Math.sin(time * 6) * 0.15;
     }
+    this.animateVisual(d, dt, time);
+  }
+
+  /** Rotors, glows, trails and flashes (shared by host simulation and client puppets). */
+  private animateVisual(d: Drone, dt: number, time: number) {
+    const g = d.group;
     if (d.type === 'rusher') {
       g.position.y += Math.sin(time * 9 + d.phase) * 0.03;
       for (const r of d.rotors) r.rotation.z += dt * 18;
@@ -485,6 +523,79 @@ export class EnemyManager {
     } else if (d.type === 'rusher') {
       d.bodyMat.emissiveIntensity = 0;
     }
+  }
+
+  // ---------------------------------------------------------------- network
+  /** Compact state for co-op clients: [id, type, x, y, z, rx, ry, rz, state, hpFrac] */
+  snapshot(): (number | string)[][] {
+    return this.drones.map((d) => [
+      d.id,
+      d.type === 'rusher' ? 0 : 1,
+      +d.pos.x.toFixed(2),
+      +d.pos.y.toFixed(2),
+      +d.pos.z.toFixed(2),
+      +d.group.rotation.x.toFixed(2),
+      +d.group.rotation.y.toFixed(2),
+      +d.group.rotation.z.toFixed(2),
+      STATES.indexOf(d.state),
+      +(d.hp / d.maxHp).toFixed(2),
+    ]);
+  }
+
+  /** Client side: mirror the host's drones (create / move / remove). */
+  applySnapshot(list: (number | string)[][]) {
+    const seen = new Set<number>();
+    for (const e of list) {
+      const id = e[0] as number;
+      seen.add(id);
+      let d = this.drones.find((x) => x.id === id);
+      if (!d) {
+        const p = new THREE.Vector3(e[2] as number, e[3] as number, e[4] as number);
+        d = this.spawn(e[1] === 0 ? 'rusher' : 'heavy', p, p, 1, id);
+        d.puppet = true;
+      }
+      d.netPos.set(e[2] as number, e[3] as number, e[4] as number);
+      d.netRot.set(e[5] as number, e[6] as number, e[7] as number);
+      const ns = STATES[e[8] as number] ?? 'chase';
+      if (ns !== d.state) d.stateT = 0;
+      d.state = ns;
+      d.hp = (e[9] as number) * d.maxHp;
+    }
+    for (const d of [...this.drones]) if (!seen.has(d.id)) this.remove(d);
+  }
+
+  /** Client side: interpolate puppets and animate them. */
+  updatePuppets(dt: number, time: number) {
+    for (const d of this.drones) {
+      d.stateT += dt;
+      d.pos.lerp(d.netPos, Math.min(1, dt * 12));
+      const g = d.group;
+      g.position.copy(d.pos);
+      g.rotation.x += (d.netRot.x - g.rotation.x) * Math.min(1, dt * 12);
+      g.rotation.y += angleDiff(g.rotation.y, d.netRot.y) * Math.min(1, dt * 12);
+      g.rotation.z += (d.netRot.z - g.rotation.z) * Math.min(1, dt * 12);
+      this.animateVisual(d, dt, time);
+      this.audio.updateHum(d.hum, d.pos, 1.2);
+    }
+  }
+
+  /** Remove without effects (used when the host says it's gone). */
+  remove(d: Drone) {
+    this.audio.stopHum(d.hum);
+    this.scene.remove(d.group);
+    this.drones = this.drones.filter((x) => x !== d);
+  }
+
+  /** Effects + removal for a kill announced by the host. */
+  killById(id: number) {
+    const d = this.drones.find((x) => x.id === id);
+    if (d) this.kill(d);
+  }
+
+  /** Client-side hit feedback without changing authoritative hp. */
+  flash(d: Drone, point: THREE.Vector3) {
+    d.flashT = 0.07;
+    this.fx.hit(point, d.type === 'rusher' ? RUSHER_COLOR : HEAVY_COLOR);
   }
 
   /** Grenade blast: damage + knock back everything in the radius. */

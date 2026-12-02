@@ -2,16 +2,27 @@ import * as THREE from 'three';
 import type { World } from './World';
 import { CONTAINER_H, CONTAINER_L, CONTAINER_W } from './World';
 import { makeBox } from './physics';
+import { buildOutskirts } from './outskirts';
 
 export type Side = 'north' | 'east' | 'south' | 'west';
 
-export interface WaveDef {
-  rushers: number;
-  heavies: number;
-  robots: number;
+export type ObjectiveType = 'repair' | 'collect' | 'hold';
+
+export interface ObjectiveDef {
+  type: ObjectiveType;
+  title: string; // short, e.g. "Restore power"
+  brief: string; // one line shown at the start
+  noun: string; // "Generators", "Data drives", "Uplink"
+  points: THREE.Vector3[]; // stations / items / zone centre
+  time: number; // repair seconds per station, or hold seconds
+  radius: number;
+}
+
+export interface PressureDef {
+  weights: { rushers: number; heavies: number; robots: number };
   interval: number;
   maxAlive: number;
-  tip: string;
+  finale: { rushers: number; heavies: number; robots: number };
 }
 
 export interface ArenaDef {
@@ -38,7 +49,12 @@ export interface ArenaDef {
   medkit: THREE.Vector3;
   ammo: THREE.Vector3;
   silhouettes?: [number, number, number, number, number][];
-  waves: WaveDef[];
+  objective: ObjectiveDef;
+  extraction: THREE.Vector3;
+  extractionLabel: string;
+  pressure: PressureDef;
+  sky?: 'night' | 'dusk';
+  ground?: 'concrete' | 'grass';
   build: (w: World) => void;
 }
 
@@ -480,12 +496,52 @@ export const ARENAS: ArenaDef[] = [
       [50, 40, 20, 8, 20],
       [0, 55, 40, 11, 10],
     ],
-    waves: [
-      { rushers: 5, heavies: 0, robots: 0, interval: 1.3, maxAlive: 4, tip: 'Rushers incoming: red, fast, fragile' },
-      { rushers: 6, heavies: 1, robots: 1, interval: 1.2, maxAlive: 6, tip: 'Heavy drone: sidestep the amber charge. Robots: break line of sight when you see the laser' },
-      { rushers: 8, heavies: 2, robots: 2, interval: 1.05, maxAlive: 7, tip: 'Aim with right click. Headshots on robots do double damage' },
-    ],
+    objective: {
+      type: 'repair',
+      title: 'Restore power',
+      brief: 'Repair the 3 generators (hold E) so the north gate opens',
+      noun: 'Generators',
+      points: [new THREE.Vector3(-27, 1.2, -16), new THREE.Vector3(20, 0, -18), new THREE.Vector3(-7, 0, 20)],
+      time: 7,
+      radius: 2.4,
+    },
+    extraction: new THREE.Vector3(12, 0, -27),
+    extractionLabel: 'Truck at the north gate',
+    pressure: { weights: { rushers: 6, heavies: 1.5, robots: 1.5 }, interval: 2.4, maxAlive: 5, finale: { rushers: 5, heavies: 2, robots: 2 } },
+    sky: 'night',
     build: buildDepot,
+  },
+  {
+    id: 'outskirts',
+    name: 'Outskirts',
+    subtitle: 'Abandoned farm, open fields and treelines at dusk',
+    half: 40,
+    palette: { bg: 0x6b5a52, fog: 0x8a7462, fogDensity: 0.011, hemiSky: 0xb9a48e, hemiGround: 0x3a3424, hemiIntensity: 0.7, envSky: 0x5a4a44, lamp: 0xffc890, ground: 0xffffff, rain: false },
+    sides: { north: 'fence', east: 'fence', south: 'fence', west: 'fence' },
+    gates: [
+      { name: 'NORTH TRACK', side: 'north', at: 6 },
+      { name: 'EAST FIELD', side: 'east', at: -6 },
+      { name: 'WEST FIELD', side: 'west', at: 8 },
+    ],
+    playerStart: new THREE.Vector3(0, 0, 30),
+    playerYaw: 0,
+    medkit: new THREE.Vector3(-6, 0, 3),
+    ammo: new THREE.Vector3(9, 0, -6.5),
+    objective: {
+      type: 'collect',
+      title: 'Recover the data drives',
+      brief: 'Find the 4 data drives hidden around the abandoned farm',
+      noun: 'Data drives',
+      points: [new THREE.Vector3(-17.8, 0.95, -12.1), new THREE.Vector3(17, 3.0, -21.5), new THREE.Vector3(25.1, 0.55, 14.9), new THREE.Vector3(-25.6, 1.35, 20.7)],
+      time: 0,
+      radius: 1.6,
+    },
+    extraction: new THREE.Vector3(0, 0, 35),
+    extractionLabel: 'Pickup truck on the south road',
+    pressure: { weights: { rushers: 6, heavies: 2, robots: 2.5 }, interval: 2.1, maxAlive: 6, finale: { rushers: 6, heavies: 2, robots: 3 } },
+    sky: 'dusk',
+    ground: 'grass',
+    build: buildOutskirts,
   },
   {
     id: 'rail',
@@ -508,11 +564,19 @@ export const ARENAS: ArenaDef[] = [
       [0, -55, 60, 10, 12],
       [0, 55, 60, 8, 12],
     ],
-    waves: [
-      { rushers: 6, heavies: 0, robots: 3, interval: 1.2, maxAlive: 6, tip: 'Robots use the boxcars as cover. Flank through the gaps' },
-      { rushers: 8, heavies: 2, robots: 3, interval: 1.05, maxAlive: 7, tip: 'Jump onto the flatcars to cross the tracks' },
-      { rushers: 10, heavies: 3, robots: 4, interval: 0.95, maxAlive: 8, tip: 'Grenades (G) clear groups. Restock at the amber crate' },
-    ],
+    objective: {
+      type: 'hold',
+      title: 'Hold the signal box',
+      brief: 'Stay in the zone by the signal box while the train powers up',
+      noun: 'Train power',
+      points: [new THREE.Vector3(-18.5, 0, -3)],
+      time: 45,
+      radius: 4.5,
+    },
+    extraction: new THREE.Vector3(28, 1.0, -18),
+    extractionLabel: 'Board the train at the platform',
+    pressure: { weights: { rushers: 5, heavies: 1.5, robots: 3 }, interval: 2.0, maxAlive: 6, finale: { rushers: 6, heavies: 2, robots: 3 } },
+    sky: 'night',
     build: buildRailYard,
   },
   {
@@ -536,11 +600,19 @@ export const ARENAS: ArenaDef[] = [
       [55, -20, 18, 22, 24],
       [0, -58, 70, 12, 10],
     ],
-    waves: [
-      { rushers: 8, heavies: 2, robots: 4, interval: 1.0, maxAlive: 8, tip: 'Use the catwalk for height. Robots cannot climb' },
-      { rushers: 10, heavies: 3, robots: 5, interval: 0.9, maxAlive: 9, tip: 'Keep moving through the maze' },
-      { rushers: 14, heavies: 4, robots: 6, interval: 0.8, maxAlive: 10, tip: 'Final wave. Clear the terminal.' },
-    ],
+    objective: {
+      type: 'hold',
+      title: 'Defend the uplink',
+      brief: 'Hold the zone under the crane while the uplink calls the boat',
+      noun: 'Uplink',
+      points: [new THREE.Vector3(0, 0, 5)],
+      time: 55,
+      radius: 5,
+    },
+    extraction: new THREE.Vector3(0, 0, 30),
+    extractionLabel: 'Boat at the quay',
+    pressure: { weights: { rushers: 6, heavies: 2, robots: 3.5 }, interval: 1.7, maxAlive: 7, finale: { rushers: 8, heavies: 3, robots: 4 } },
+    sky: 'night',
     build: buildDockside,
   },
 ];

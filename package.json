@@ -5,20 +5,25 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:server": "PORT=3001 node server/index.mjs",
     "build": "tsc --noEmit && vite build",
     "build:single": "tsc --noEmit && vite build --mode single",
-    "preview": "vite preview --port 4173 --strictPort",
-    "test": "node tests/playtest.mjs"
+    "start": "node server/index.mjs",
+    "preview": "PORT=4173 node server/index.mjs",
+    "test": "node tests/playtest.mjs",
+    "test:coop": "node tests/coop.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@types/three": "^0.170.0",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.3.4",
     "playwright": "^1.63.0",
     "typescript": "^5.6.3",

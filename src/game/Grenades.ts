@@ -15,19 +15,26 @@ interface Nade {
   vel: THREE.Vector3;
   fuse: number;
   bounces: number;
+  visual: boolean;
+  owner: string;
 }
 
 export class Grenades {
   nades: Nade[] = [];
   private rings: { mesh: THREE.Mesh; t: number }[] = [];
-  onExplode: (pos: THREE.Vector3) => void = () => {};
+  onExplode: (pos: THREE.Vector3, owner: string) => void = () => {};
   private bodyMat = new THREE.MeshStandardMaterial({ color: 0x4a5a32, roughness: 0.5, metalness: 0.3 });
   private capMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.8, roughness: 0.3 });
   private ledMat = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff2020, emissiveIntensity: 4 });
 
   constructor(private scene: THREE.Scene, private audio: AudioEngine, private fx: Effects) {}
 
-  throw(origin: THREE.Vector3, dir: THREE.Vector3, inherit: THREE.Vector3) {
+  /** Initial velocity for a throw (so it can be replayed exactly on other machines). */
+  static throwVelocity(dir: THREE.Vector3, inherit: THREE.Vector3) {
+    return dir.clone().multiplyScalar(17).add(new THREE.Vector3(0, 4.2, 0)).addScaledVector(inherit, 0.6);
+  }
+
+  throw(origin: THREE.Vector3, vel: THREE.Vector3, visual = false, owner = '') {
     const g = new THREE.Group();
     const body = new THREE.Mesh(new THREE.SphereGeometry(R, 14, 10), this.bodyMat);
     body.scale.set(1, 1.15, 1);
@@ -41,8 +48,7 @@ export class Grenades {
     g.position.copy(origin);
     g.traverse((o) => ((o as THREE.Mesh).castShadow = true));
     this.scene.add(g);
-    const vel = dir.clone().multiplyScalar(17).add(new THREE.Vector3(0, 4.2, 0)).addScaledVector(inherit, 0.6);
-    this.nades.push({ mesh: g, light: led, pos: origin.clone(), vel, fuse: FUSE, bounces: 0 });
+    this.nades.push({ mesh: g, light: led, pos: origin.clone(), vel: vel.clone(), fuse: FUSE, bounces: 0, visual, owner });
     this.audio.play('pin', { volume: 0.6 });
   }
 
@@ -108,7 +114,7 @@ export class Grenades {
       if (n.fuse <= 0) {
         this.scene.remove(n.mesh);
         this.nades.splice(this.nades.indexOf(n), 1);
-        this.explode(n.pos);
+        this.explode(n.pos, n.visual, n.owner);
       }
     }
     for (const r of [...this.rings]) {
@@ -127,7 +133,7 @@ export class Grenades {
     if (n.bounces++ < 6) this.audio.play('grenadeBounce', { pos: n.pos, volume: 0.5, detune: 0.15 });
   }
 
-  private explode(p: THREE.Vector3) {
+  explode(p: THREE.Vector3, visual = false, owner = '') {
     this.fx.explosion(p, true, 0xffa040);
     this.fx.explosion(p.clone().setY(p.y + 0.4), true, 0xffffff);
     this.audio.play('grenadeBoom', { pos: p, volume: 1.2, reverb: 0.9 });
@@ -139,6 +145,6 @@ export class Grenades {
     ring.position.set(p.x, 0.08, p.z);
     this.scene.add(ring);
     this.rings.push({ mesh: ring, t: 0 });
-    this.onExplode(p.clone());
+    if (!visual) this.onExplode(p.clone(), owner);
   }
 }

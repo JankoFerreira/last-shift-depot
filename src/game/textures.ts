@@ -341,3 +341,146 @@ export function medkitTexture() {
     ctx.strokeRect(0, 0, w, h);
   });
 }
+
+export function grassTexture() {
+  return canvasTex(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#4d5a2c';
+      ctx.fillRect(0, 0, w, h);
+      const r = rng(91);
+      for (let i = 0; i < 70; i++) {
+        const c = r() < 0.5 ? `rgba(110,98,52,${0.15 + r() * 0.2})` : `rgba(40,62,26,${0.2 + r() * 0.25})`;
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.arc(r() * w, r() * h, 20 + r() * 80, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      for (let i = 0; i < 14000; i++) {
+        const g = 60 + Math.floor(r() * 70);
+        ctx.strokeStyle = `rgba(${g * 0.8},${g + 20},${g * 0.45},${0.25 + r() * 0.35})`;
+        ctx.lineWidth = 1;
+        const x = r() * w;
+        const y = r() * h;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + (r() - 0.5) * 3, y - 3 - r() * 5);
+        ctx.stroke();
+      }
+    },
+    { repeat: [30, 30] },
+  );
+}
+
+export function dirtTexture() {
+  return canvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#5e4a36';
+      ctx.fillRect(0, 0, w, h);
+      noise(ctx, w, h, 6000, 33, 0.18);
+      const r = rng(5);
+      for (let i = 0; i < 40; i++) {
+        ctx.fillStyle = `rgba(40,30,22,${0.15 + r() * 0.2})`;
+        ctx.fillRect(r() * w, r() * h, 2 + r() * 6, 2 + r() * 4);
+      }
+      // tyre ruts
+      ctx.fillStyle = 'rgba(30,22,16,0.25)';
+      ctx.fillRect(w * 0.25, 0, w * 0.1, h);
+      ctx.fillRect(w * 0.65, 0, w * 0.1, h);
+    },
+    { repeat: [1, 12] },
+  );
+}
+
+export function barkTexture() {
+  return canvasTex(
+    128,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#3d2f24';
+      ctx.fillRect(0, 0, w, h);
+      const r = rng(13);
+      for (let i = 0; i < 60; i++) {
+        ctx.fillStyle = `rgba(${20 + r() * 30},${16 + r() * 20},${12 + r() * 14},0.6)`;
+        ctx.fillRect(r() * w, 0, 1 + r() * 4, h);
+      }
+      noise(ctx, w, h, 2500, 2, 0.15);
+    },
+    { repeat: [2, 2] },
+  );
+}
+
+export function plankTexture(base: string, seed: number) {
+  return canvasTex(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, w, h);
+    const r = rng(seed);
+    for (let x = 0; x < w; x += 32) {
+      ctx.fillStyle = `rgba(0,0,0,${0.25 + r() * 0.2})`;
+      ctx.fillRect(x, 0, 3, h);
+      ctx.fillStyle = `rgba(255,255,255,${r() * 0.06})`;
+      ctx.fillRect(x + 4, 0, 26, h);
+      for (let i = 0; i < 6; i++) {
+        ctx.fillStyle = `rgba(30,20,12,${0.1 + r() * 0.2})`;
+        ctx.fillRect(x + 4 + r() * 24, r() * h, 1, 20 + r() * 80);
+      }
+    }
+    // peeling paint / weathering
+    for (let i = 0; i < 30; i++) {
+      ctx.fillStyle = `rgba(120,110,95,${0.1 + r() * 0.25})`;
+      ctx.fillRect(r() * w, r() * h, 4 + r() * 20, 2 + r() * 10);
+    }
+    noise(ctx, w, h, 3000, seed, 0.1);
+  });
+}
+
+export function plasterTexture() {
+  return canvasTex(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#a89c88';
+    ctx.fillRect(0, 0, w, h);
+    const r = rng(77);
+    for (let i = 0; i < 40; i++) {
+      ctx.fillStyle = `rgba(${70 + r() * 40},${60 + r() * 30},${50 + r() * 20},${0.12 + r() * 0.2})`;
+      ctx.beginPath();
+      ctx.arc(r() * w, r() * h, 6 + r() * 40, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // exposed bricks
+    for (let i = 0; i < 6; i++) {
+      const bx = r() * w;
+      const by = r() * h;
+      for (let k = 0; k < 8; k++) {
+        ctx.fillStyle = `rgba(${120 + r() * 30},${55 + r() * 20},40,0.8)`;
+        ctx.fillRect(bx + (k % 4) * 14, by + Math.floor(k / 4) * 8, 12, 6);
+      }
+    }
+    noise(ctx, w, h, 4000, 9, 0.1);
+    // grime at the bottom
+    const g = ctx.createLinearGradient(0, h * 0.6, 0, h);
+    g.addColorStop(0, 'rgba(40,32,24,0)');
+    g.addColorStop(1, 'rgba(40,32,24,0.45)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+}
+
+export function noiseTexture(seed = 1, size = 256) {
+  return canvasTex(
+    size,
+    size,
+    (ctx, w, h) => {
+      ctx.fillStyle = 'rgb(128,128,128)';
+      ctx.fillRect(0, 0, w, h);
+      noise(ctx, w, h, size * size * 0.4, seed, 0.18);
+      const r = rng(seed + 1);
+      for (let i = 0; i < 40; i++) {
+        ctx.fillStyle = `rgba(${r() < 0.5 ? 255 : 0},${r() < 0.5 ? 255 : 0},${r() < 0.5 ? 255 : 0},0.08)`;
+        ctx.fillRect(r() * w, r() * h, 2 + r() * 30, 1 + r() * 3);
+      }
+    },
+    { srgb: false },
+  );
+}

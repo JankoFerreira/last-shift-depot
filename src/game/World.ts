@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { Collider, makeBox } from './physics';
 import * as T from './textures';
 import type { ArenaDef, Side } from './arenas';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { QUALITY, settings } from './settings';
 
 export interface Gate {
   name: string;
@@ -55,6 +57,7 @@ export class World {
   containerMats: THREE.MeshStandardMaterial[] = [];
   flickerLamps: { light: THREE.SpotLight; mat: THREE.MeshStandardMaterial; base: number; phase: number }[] = [];
   animated: ((t: number, dt: number) => void)[] = [];
+  barrels: { collider: ReturnType<typeof makeBox>; mesh: THREE.Mesh; explosive: boolean; hp: number; pos: THREE.Vector3; alive: boolean }[] = [];
   private disposables: { dispose: () => void }[] = [];
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, def: ArenaDef) {
@@ -78,6 +81,51 @@ export class World {
     this.buildMedkit();
     this.buildAmmoCrate();
     if (p.rain) this.buildRain();
+    if (def.sky === 'dusk') this.buildDuskSky();
+    else this.buildNightSky();
+  }
+
+  private buildDuskSky() {
+    const sky = new Sky();
+    (sky as unknown as THREE.Mesh).geometry = new THREE.SphereGeometry(1, 32, 16); // a sphere keeps every point inside the far plane
+    sky.scale.setScalar(230);
+    const u = sky.material.uniforms;
+    u.turbidity.value = 9;
+    u.rayleigh.value = 2.6;
+    u.mieCoefficient.value = 0.008;
+    u.mieDirectionalG.value = 0.86;
+    const sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(87.5), THREE.MathUtils.degToRad(-55));
+    u.sunPosition.value.copy(sun);
+    this.scene.add(sky);
+    this.scene.background = null;
+    (sky.material as THREE.ShaderMaterial).fog = false;
+  }
+
+  private buildNightSky() {
+    const n = 1400;
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const v = new THREE.Vector3().setFromSphericalCoords(225, Math.acos(Math.random() * 0.9), Math.random() * Math.PI * 2);
+      pos.set([v.x, v.y, v.z], i * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xbfd0ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: this.def.palette.rain ? 0.25 : 0.8 }));
+    this.scene.add(stars);
+    const moonC = document.createElement('canvas');
+    moonC.width = moonC.height = 128;
+    const ctx = moonC.getContext('2d')!;
+    const grd = ctx.createRadialGradient(64, 64, 10, 64, 64, 64);
+    grd.addColorStop(0, 'rgba(255,250,235,1)');
+    grd.addColorStop(0.35, 'rgba(235,235,220,1)');
+    grd.addColorStop(0.42, 'rgba(200,210,230,0.35)');
+    grd.addColorStop(1, 'rgba(160,180,220,0)');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, 128, 128);
+    const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(moonC), fog: false, transparent: true, depthWrite: false, opacity: this.def.palette.rain ? 0.35 : 0.9 }));
+    moon.position.set(-300, 420, -600).setLength(228);
+    moon.scale.setScalar(26);
+    this.scene.add(moon);
   }
 
   // ---------- environment reflection map (for wet surfaces) ----------
@@ -117,7 +165,11 @@ export class World {
     concrete.repeat.set(30, 30);
     puddles.repeat.set(5, 5);
     const M = this.mats;
-    M.ground = new THREE.MeshStandardMaterial({ map: concrete, roughnessMap: puddles, roughness: 1.0, metalness: 0.0, color: p.ground, envMapIntensity: 1.4 });
+    if (this.def.ground === 'grass') {
+      const grass = T.grassTexture();
+      grass.repeat.set(40, 40);
+      M.ground = new THREE.MeshStandardMaterial({ map: grass, roughness: 1, metalness: 0, envMapIntensity: 0.4 });
+    } else M.ground = new THREE.MeshStandardMaterial({ map: concrete, roughnessMap: puddles, roughness: 1.0, metalness: 0.0, color: p.ground, envMapIntensity: 1.4 });
     const dockTex = T.concreteTexture();
     dockTex.repeat.set(3, 10);
     const dockR = T.puddleRoughness();
@@ -205,12 +257,35 @@ export class World {
   }
 
   barrel(x: number, z: number, color = 0x1f5fa8) {
-    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.6 });
+    const explosive = color === 0x8a1c14;
+    const mat = new THREE.MeshStandardMaterial({ color: explosive ? 0xb3201a : color, roughness: 0.4, metalness: 0.6 });
     const m = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.9, 16), mat);
     m.position.set(x, 0.45, z);
     m.castShadow = m.receiveShadow = true;
     this.scene.add(m);
-    this.colliders.push(makeBox(x - 0.3, 0, z - 0.3, x + 0.3, 0.9, z + 0.3));
+    if (explosive) {
+      // hazard band + flame label so it reads as "shoot me"
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.305, 0.305, 0.14, 16), this.mats.hazard);
+      band.position.y = 0.12;
+      m.add(band);
+    }
+    const c = makeBox(x - 0.3, 0, z - 0.3, x + 0.3, 0.9, z + 0.3);
+    this.colliders.push(c);
+    this.barrels.push({ collider: c, mesh: m, explosive, hp: 30, pos: new THREE.Vector3(x, 0.5, z), alive: true });
+  }
+
+  barrelIndexFor(c: { min: THREE.Vector3 }) {
+    return this.barrels.findIndex((b) => b.alive && b.explosive && b.collider === c);
+  }
+
+  removeBarrel(i: number) {
+    const b = this.barrels[i];
+    if (!b || !b.alive) return null;
+    b.alive = false;
+    this.scene.remove(b.mesh);
+    const ci = this.colliders.indexOf(b.collider);
+    if (ci >= 0) this.colliders.splice(ci, 1);
+    return b;
   }
 
   pallet(x: number, z: number) {
@@ -260,7 +335,7 @@ export class World {
     light.position.set(x, H, z);
     light.target.position.set(tx, 0, tz);
     this.scene.add(light, light.target);
-    if (shadow) {
+    if (shadow && QUALITY[settings.quality].shadows) {
       light.castShadow = true;
       light.shadow.mapSize.set(1024, 1024);
       light.shadow.camera.near = 2;
