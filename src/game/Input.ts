@@ -64,6 +64,9 @@ export class Input {
   }
 
   private keyDown(e: KeyboardEvent) {
+    // never swallow typing in text fields (room code, callsign)
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     if (e.code === 'Escape') {
       this.onEscape();
       return;

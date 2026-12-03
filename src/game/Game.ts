@@ -295,6 +295,7 @@ export class Game {
       else if (this.state === 'paused' && (this.testMode || this.lockFallback || this.input.ctrlCrouch) && performance.now() - this.pausedAt > 250) this.resume();
     };
     this.idleInput = new Input(document.createElement('div'));
+    this.idleInput.enabled = false;
 
     this.player.events = {
       onStep: () => this.audio.play('step', { volume: this.player.crouched ? 0.1 : 0.22, detune: 0.15 }),
