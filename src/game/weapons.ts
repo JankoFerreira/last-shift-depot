@@ -444,7 +444,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
 };
 
-export const PRIMARIES: WeaponId[] = ['smg', 'shotgun', 'rifle', 'marksman', 'bazooka', 'rpg'];
+// menu, armory and favourite-gun choices; the rocket launchers are battle loot only
+export const PRIMARIES: WeaponId[] = ['smg', 'shotgun', 'rifle', 'marksman'];
 
 // ---------------------------------------------------------------- models
 

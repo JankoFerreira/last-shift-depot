@@ -11,7 +11,7 @@ import { STORE_BY_ID, STARTING_COINS, type Profile } from '../src/game/store';
 // bundled as text by esbuild (see the build:server script)
 import authSql from './auth/kit/0001_ferion_auth.sql';
 
-const PRIMARY_IDS = ['smg', 'shotgun', 'rifle', 'marksman', 'bazooka', 'rpg'];
+const PRIMARY_IDS = ['smg', 'shotgun', 'rifle', 'marksman'];
 
 export function createApp(dataDir: string) {
   fs.mkdirSync(dataDir, { recursive: true });
