@@ -1,4 +1,5 @@
 // Two-browser co-op check against the Node server (npm run build && npm run preview).
+import { signUp } from './auth.mjs';
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 
@@ -28,12 +29,7 @@ async function open(qs) {
 }
 const st = (page, fn, arg) => page.evaluate(fn, arg);
 const tag = Math.random().toString(36).slice(2, 6);
-async function signIn(page, name) {
-  await page.fill('[data-testid=name]', name + tag);
-  await page.fill('[data-testid=pin]', '2468');
-  await page.click('[data-testid=sign-in]');
-  await page.waitForSelector('[data-testid=coins]');
-}
+const signIn = (page, name) => signUp(page, name + tag);
 const until = (page, fn, arg, timeout = 60000) => page.waitForFunction(fn, arg, { polling: 100, timeout });
 
 try {

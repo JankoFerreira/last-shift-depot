@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Game } from '../Game';
 import type { NetMsg } from '../Net';
-import { GUNS, WEAPONS, WeaponId, buildSpearProp } from '../weapons';
+import { GUNS, PISTOLS, WEAPONS, WeaponId, buildSpearProp } from '../weapons';
 import { PLAYER } from '../Player';
 import { Loot, LootNet, lootLabel } from './Loot';
 import type { FieldDef, LootKind } from './fields';
@@ -9,6 +9,7 @@ import { emberEnv, updateEmber } from './emberIsland';
 import { Placeables, Placed, PlacedNet } from './Placeables';
 import { MapView, MapPlayer } from './MapView';
 import { BUILD_TIME, MAX_PLACED, SHOP, SHOP_BY_ID, ShopId } from './shop';
+import { Animals, ANIMAL_NAMES, AnimalKind, AnimalTarget } from './Animals';
 
 export const LIVES = 3;
 const READY_TIME = 5;
@@ -80,6 +81,8 @@ export class Battle {
   buildT = BUILD_TIME;
   revealT = 0;
   placeables: Placeables;
+  animals: Animals;
+  private aniT = 0;
   mapView: MapView;
   mapMode: '' | 'traps' | 'radar' | 'self' = '';
   private mapT = 0;
@@ -124,6 +127,16 @@ export class Battle {
     this.pot = pot;
     this.loot = new Loot(g.scene, g.world, field.loot);
     this.placeables = new Placeables(g.scene, g.world, g.localId);
+    this.animals = new Animals(g.scene, g.world, field.water);
+    this.animals.populate(field.id);
+    this.animals.onAttack = (a, target, dmg) => {
+      if (target === this.me) this.animalBite(a.kind, dmg, a.pos);
+      else g.net?.to(target, { t: 'abite', k: a.kind, dmg, f: v3(a.pos) });
+    };
+    this.animals.onDeath = (a, by) => {
+      g.net?.all({ t: 'adead', id: a.id, by, k: a.kind });
+      this.animalDied(a.kind, by);
+    };
     this.mapView = new MapView(g.world);
     this.spawnPos.copy(g.player.pos);
     for (const r of g.remotes.values()) {
@@ -213,6 +226,26 @@ export class Battle {
 
     this.updateSpears(dt);
 
+    // wild animals: the host runs them, everyone else follows snapshots
+    if (g.isHost) {
+      const targets: AnimalTarget[] = [{ id: this.me, pos: p, alive: !g.dead && !g.dying, inWater: this.wading }];
+      for (const r of g.remotes.values()) {
+        const inWater = this.field.water !== undefined && g.world.heightAt(r.pos.x, r.pos.z) < this.field.water - 0.25 && r.pos.y < this.field.water + 0.2;
+        targets.push({ id: r.id, pos: r.pos, alive: r.alive && r.lives > 0, inWater });
+      }
+      this.animals.update(dt, targets, this.phase === 'fight');
+      this.aniT -= dt;
+      if (this.aniT <= 0) {
+        this.aniT = 0.1;
+        g.net?.all({ t: 'ani', a: this.animals.snapshot() });
+      }
+    } else this.animals.updatePuppets(dt);
+    for (const a of this.animals.list) {
+      if (a.state !== 'chase' || a.growlT > 0) continue;
+      if (a.pos.distanceTo(p) < 30) g.audio.play(a.kind === 'lion' || a.kind === 'bear' ? 'roar' : 'growl', { pos: a.pos, volume: 0.8 });
+      a.growlT = 5 + Math.random() * 3;
+    }
+
     // traps: anyone can set them off, their owner included
     this.placeables.update(g.camera.position, false);
     this.rootT = Math.max(0, this.rootT - dt);
@@ -295,7 +328,10 @@ export class Battle {
       const dropped = g.vm.give(w);
       if (dropped) this.dropItem('gun', dropped, g.player.pos.clone().add(new THREE.Vector3(0.6, 0, 0.6)));
       g.popupText(lootLabel({ kind, weapon }).toUpperCase());
-      if (kind === 'gun') g.vm.switchTo(g.vm.slots.indexOf(w));
+      if (kind === 'gun') {
+        g.vm.switchTo(g.vm.slots.indexOf(w));
+        g.upHintT = 4;
+      }
     }
     g.emitNow();
   }
@@ -354,6 +390,14 @@ export class Battle {
             }
           }
         }
+        if (s.owner === this.me && s.stuck < 0) {
+          const a = this.animals.contains(next);
+          if (a) {
+            this.hitAnimal(a.id, WEAPONS.spear.damage);
+            g.hitFeedback(false, false);
+            s.stuck = 0;
+          }
+        }
         const ground = g.world.heightAt(next.x, next.z);
         let solid = next.y <= ground;
         if (!solid)
@@ -386,7 +430,7 @@ export class Battle {
     this.lives = Math.max(0, this.lives - 1);
     // lose your gear: guns and spears drop where you fell
     const at = g.player.pos.clone();
-    const primary = g.vm.slots.find((s) => s !== 'pistol' && GUNS.includes(s));
+    const primary = g.vm.slots.find((s) => !PISTOLS.includes(s) && GUNS.includes(s));
     if (primary) this.dropItem('gun', primary, at.clone().add(new THREE.Vector3(0.5, 0, 0)));
     if (g.vm.ammo.spear > 0) this.dropItem('spear', undefined, at.clone().add(new THREE.Vector3(-0.5, 0, 0.3)));
     g.net?.all({ t: 'bdead', by, lives: this.lives, w: this.lastWeapon });
@@ -407,7 +451,7 @@ export class Battle {
     const r = g.remotes.get(id);
     if (r) r.lives = lives;
     const victim = this.nameOf(id);
-    const how = w === 'lava' ? 'fell into the lava' : w === 'blast' ? 'was blown up' : SHOP_BY_ID[w as ShopId] ? `walked into their own ${SHOP_BY_ID[w as ShopId].name.toLowerCase()}` : '';
+    const how = ANIMAL_NAMES[w as AnimalKind] ? `was mauled by a ${ANIMAL_NAMES[w as AnimalKind]}` : w === 'lava' ? 'fell into the lava' : w === 'blast' ? 'was blown up' : SHOP_BY_ID[w as ShopId] ? `walked into their own ${SHOP_BY_ID[w as ShopId].name.toLowerCase()}` : '';
     if (by && by !== id) {
       const killer = this.nameOf(by);
       const wname = WEAPONS[w as WeaponId]?.name ?? SHOP_BY_ID[w as ShopId]?.name ?? (w === 'blast' ? 'blast' : '');
@@ -495,6 +539,21 @@ export class Battle {
         break;
       case 'bend':
         this.end(d.winner as string, d.name as string);
+        break;
+      case 'ani':
+        if (!g.isHost) this.animals.applySnapshot(d.a as number[][]);
+        break;
+      case 'ahit':
+        if (g.isHost) {
+          const a = this.animals.get(d.id as number);
+          if (a) this.animals.damage(a, d.dmg as number, from);
+        }
+        break;
+      case 'abite':
+        this.animalBite(d.k as AnimalKind, d.dmg as number, new THREE.Vector3(...(d.f as V3)));
+        break;
+      case 'adead':
+        if (from !== this.me) this.animalDied(d.k as AnimalKind, d.by as string);
         break;
       case 'placed':
         for (const n of (d.list as PlacedNet[]) || []) if (n.o === from) this.placeables.add(n);
@@ -687,6 +746,34 @@ export class Battle {
     return this.rootT > 0 ? 0 : this.slowT > 0 ? 0.4 : 1;
   }
 
+  // ---------------------------------------------------------------- animals
+  /** Hit an animal with a bullet, knife or spear. */
+  hitAnimal(id: number, dmg: number) {
+    const g = this.g;
+    const a = this.animals.get(id);
+    if (!a || a.state === 'dead') return;
+    if (g.isHost) this.animals.damage(a, dmg, this.me);
+    else g.net?.host({ t: 'ahit', id, dmg: +dmg.toFixed(1) });
+  }
+
+  private animalBite(kind: AnimalKind, dmg: number, from: THREE.Vector3) {
+    const g = this.g;
+    if (g.dead || this.phase !== 'fight') return;
+    this.lastWeapon = kind as never;
+    g.invulnT = 0;
+    const knock = g.player.pos.clone().sub(from).setY(0).normalize().multiplyScalar(4).setY(2);
+    g.hurt(dmg, from, knock, '');
+    g.audio.play(kind === 'shark' || kind === 'gator' ? 'stab' : 'roar', { volume: 0.7 });
+  }
+
+  private animalDied(kind: AnimalKind, by: string) {
+    const name = ANIMAL_NAMES[kind];
+    if (by === this.me) {
+      this.g.popupText(`${name.toUpperCase()} DOWN`);
+      this.log(`${this.g.playerName} took down a ${name}`);
+    } else if (by) this.log(`${this.nameOf(by)} took down a ${name}`);
+  }
+
   // ---------------------------------------------------------------- map
   showMap(mode: 'traps' | 'radar', seconds: number) {
     this.mapMode = mode;
@@ -754,6 +841,7 @@ export class Battle {
   dispose() {
     this.loot.dispose();
     this.placeables.dispose();
+    this.animals.dispose();
     this.hideOthers(false);
     for (const s of this.spears) this.g.scene.remove(s.mesh);
     this.spears = [];

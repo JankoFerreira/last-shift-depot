@@ -1,4 +1,5 @@
 // Two-browser battle-mode check (needs the Node server: npm run build && npm run preview).
+import { signUp, signIn } from './auth.mjs';
 // Uses fresh callsigns each run so the coin maths starts from 100.
 import { chromium } from 'playwright';
 import fs from 'node:fs';
@@ -32,24 +33,18 @@ async function open(qs = '') {
 }
 const st = (page, fn, arg) => page.evaluate(fn, arg);
 const until = (page, fn, arg, timeout = 60000) => page.waitForFunction(fn, arg, { polling: 100, timeout });
-async function signIn(page, name, pin) {
-  await page.click('[data-testid=mode-coop]');
-  await page.fill('[data-testid=name]', name);
-  await page.fill('[data-testid=pin]', pin);
-  await page.click('[data-testid=sign-in]');
-}
+
 const coins = (page) => st(page, () => window.__lastShift.net?.account?.coins ?? -1);
 
 try {
   // ---------------------------------------------------------------- accounts
   const A = await open();
-  await signIn(A, NA, '1234');
-  await A.waitForSelector('[data-testid=coins]');
-  check('A new callsign starts with 100 coins', (await coins(A)) === 100);
+  await signUp(A, NA);
+  check('A new profile starts with 100 coins', (await coins(A)) === 100);
+  check('The profile name is used in game', (await st(A, () => window.__lastShift.playerName)) === NA);
   const X = await open();
-  await signIn(X, NA, '9999');
-  await X.waitForSelector('.neterr', { timeout: 10000 });
-  check('Wrong PIN for an existing callsign is refused', /wrong pin/i.test(await X.locator('.neterr').innerText()));
+  const bad = await signIn(X, NA, 'wrong-password');
+  check('A wrong password is refused', /incorrect|wrong|invalid/i.test(bad), bad);
   await X.context().close();
 
   await A.click('[data-testid=create-room]');
@@ -60,7 +55,7 @@ try {
   check('Battle needs two players before it can start', await A.locator('[data-testid=host-start]').isDisabled());
 
   const B = await open(`&room=${code}`);
-  await signIn(B, NB, '4321');
+  await signUp(B, NB);
   await B.waitForSelector('[data-testid=join-room]');
   await B.click('[data-testid=join-room]');
   await until(A, () => document.querySelector('[data-testid=roster]')?.getAttribute('data-count') === '2');
@@ -131,6 +126,39 @@ try {
   await until(A, () => window.__lastShift.vm.slots.includes('shotgun'));
   await until(B, (id) => !window.__lastShift.battle.loot.get(id)?.alive, gun);
   check('Picking up a gun gives it to you and removes it for everyone', true);
+
+  // ---------------------------------------------------------------- wild animals
+  const nAnimals = await st(A, () => window.__lastShift.battle.animals.list.length);
+  check('Wild animals roam the field', nAnimals >= 3, `${nAnimals} on ${FIELD}`);
+  check('Everyone has the same animals', (await st(B, () => window.__lastShift.battle.animals.list.length)) === nAnimals);
+  const lion = await st(A, () => window.__lastShift.battle.animals.list.find((a) => a.kind === 'lion').id);
+  await sleep(600);
+  const drift = await st(A, (id) => {
+    const a = window.__lastShift.battle.animals.get(id);
+    return [a.pos.x, a.pos.z];
+  }, lion).then(async ([x, z]) => st(B, ([id, x, z]) => { const a = window.__lastShift.battle.animals.get(id); return Math.hypot(a.pos.x - x, a.pos.z - z); }, [lion, x, z]));
+  check('The host’s animal positions reach other players', drift < 3, `${drift.toFixed(2)} m apart`);
+  // put the lion next to B: it should charge and bite
+  const bId = await st(B, () => window.__lastShift.localId);
+  const bHp = await st(B, () => window.__lastShift.player.health);
+  await st(A, ([id, bid]) => {
+    const g = window.__lastShift;
+    const r = g.remotes.get(bid);
+    const a = g.battle.animals.get(id);
+    a.pos.set(r.pos.x + 3, g.world.heightAt(r.pos.x + 3, r.pos.z), r.pos.z);
+    a.state = 'wander';
+  }, [lion, bId]);
+  await until(B, (h) => window.__lastShift.player.health < h, bHp, 15000);
+  check('A lion that spots you charges and bites', true, `B health ${Math.round(bHp)} → ${Math.round(await st(B, () => window.__lastShift.player.health))}`);
+  // B fights back: a hit from a client goes through the host
+  await st(B, (id) => window.__lastShift.battle.hitAnimal(id, 999), lion);
+  await until(A, (id) => window.__lastShift.battle.animals.get(id).state === 'dead', lion);
+  await until(B, (id) => window.__lastShift.battle.animals.get(id)?.state === 'dead', lion);
+  check('Killing an animal works for clients and shows for everyone', true);
+  // keep the rest of the test deterministic: clear the wildlife and heal B
+  await st(A, () => { const b = window.__lastShift.battle; for (const a of b.animals.list) if (a.state !== 'dead') b.animals.damage(a, 9999, 'test'); });
+  await st(B, () => (window.__lastShift.player.health = 100));
+  await sleep(500);
   const medkitOk = await st(A, () => {
     const g = window.__lastShift;
     const it = g.battle.loot.items.find((i) => i.kind === 'medkit' && i.alive);
@@ -279,9 +307,8 @@ try {
 
   // coins persist: sign in again from a fresh browser
   const C = await open();
-  await signIn(C, NA.toLowerCase(), '1234');
-  await C.waitForSelector('[data-testid=coins]');
-  check('Coins are saved on the server (sign in again, any letter case)', (await coins(C)) === 177);
+  check('Signing in again from a fresh browser works', (await signIn(C, NA)) === '');
+  check('Coins are saved on the server', (await coins(C)) === 177, `coins ${await coins(C)}`);
   await C.context().close();
 } catch (e) {
   check('Battle test completed without exceptions', false, String(e).slice(0, 500));

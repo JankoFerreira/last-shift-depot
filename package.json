@@ -5,16 +5,20 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:server": "PORT=3001 node server/index.mjs",
-    "build": "tsc --noEmit && vite build",
+    "dev:server": "npm run build:server && PORT=3001 node server/index.mjs",
+    "build": "tsc --noEmit && vite build && npm run build:server",
     "build:single": "tsc --noEmit && vite build --mode single",
     "start": "node server/index.mjs",
-    "preview": "PORT=4173 node server/index.mjs",
+    "preview": "npm run build:server && PORT=4173 node server/index.mjs",
     "test": "node tests/playtest.mjs",
     "test:coop": "node tests/coop.mjs",
-    "test:battle": "node tests/battle.mjs"
+    "test:battle": "node tests/battle.mjs",
+    "build:server": "esbuild server/app.ts --bundle --platform=node --format=esm --packages=external --loader:.sql=text --outfile=server-dist/app.mjs --log-level=warning",
+    "test:store": "node tests/store.mjs"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.23",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "three": "^0.170.0",
@@ -26,6 +30,7 @@
     "@types/three": "^0.170.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "^0.28.2",
     "playwright": "^1.63.0",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",

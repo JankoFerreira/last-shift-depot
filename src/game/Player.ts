@@ -203,8 +203,15 @@ export class Player {
       }
       this.grounded = false;
       this.moveAxis(1, this.vel.y * h, colliders);
-      // follow the slope down instead of skipping off it
-      if (wasOnGround && this.vel.y <= 0 && this.pos.y > g && this.pos.y - g < 0.45 && !this.grounded) this.pos.y = g;
+      // follow the slope down instead of skipping off it, but never sink into a floor, step or foundation
+      if (wasOnGround && this.vel.y <= 0 && this.pos.y > g && this.pos.y - g < 0.45 && !this.grounded) {
+        const top = this.supportTop(colliders);
+        if (top === null) this.pos.y = g;
+        else if (top >= g) {
+          this.pos.y = Math.max(top, Math.min(this.pos.y, top));
+          this.grounded = true;
+        } else this.pos.y = g;
+      }
       if (this.pos.y <= g) {
         this.pos.y = g;
         if (this.vel.y < 0) this.vel.y = 0;
@@ -256,9 +263,23 @@ export class Player {
     return true;
   }
 
-  private freeAt(x: number, y: number, z: number, colliders: Collider[]) {
-    for (const b of colliders) if (this.overlaps(x, y, z, b)) return false;
+  /** Room for the body at this spot? Things no taller than one more step up don't count (stairs). */
+  private freeAt(x: number, y: number, z: number, colliders: Collider[], stairTop = -Infinity) {
+    for (const b of colliders) if (b.max.y > stairTop && this.overlaps(x, y, z, b)) return false;
     return true;
+  }
+
+  /** The highest collider top under the player's feet within snapping range, if any. */
+  private supportTop(colliders: Collider[]) {
+    const p = this.pos;
+    const r = PLAYER.radius * 0.9;
+    let best: number | null = null;
+    for (const b of colliders) {
+      if (p.x + r <= b.min.x || p.x - r >= b.max.x || p.z + r <= b.min.z || p.z - r >= b.max.z) continue;
+      const top = b.max.y;
+      if (top <= p.y + 0.02 && top >= p.y - 0.45 && (best === null || top > best)) best = top;
+    }
+    return best;
   }
 
   private moveAxis(axis: 0 | 1 | 2, delta: number, colliders: Collider[]) {
@@ -285,7 +306,7 @@ export class Player {
       // step up onto low ledges (stairs, kerbs) and mantle assist while airborne
       const rise = b.max.y - p.y;
       const limit = this.wasGrounded ? PLAYER.stepUp : PLAYER.airMantle;
-      if (rise > 0 && rise <= limit && this.vel.y <= 3 && this.freeAt(p.x, b.max.y + eps, p.z, colliders)) {
+      if (rise > 0 && rise <= limit && this.vel.y <= 3 && this.freeAt(p.x, b.max.y + eps, p.z, colliders, b.max.y + PLAYER.stepUp)) {
         p.y = b.max.y + eps;
         this.eyeOffset -= rise * 0.8;
         if (this.vel.y < 0) this.vel.y = 0;

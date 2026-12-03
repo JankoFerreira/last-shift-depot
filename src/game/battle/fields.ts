@@ -48,6 +48,8 @@ function centrePile(c: THREE.Vector3): LootSpawn[] {
     ['knife', undefined],
     ['spear', undefined],
     ['spear', undefined],
+    ['gun', 'bazooka'],
+    ['gun', 'rpg'],
   ];
   const out: LootSpawn[] = [];
   ring.forEach(([kind, weapon], i) => {

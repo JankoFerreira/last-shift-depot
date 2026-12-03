@@ -3,3 +3,5 @@ dist
 dist-single
 test-shots
 data
+server-dist
+tests/tmp

@@ -14,6 +14,7 @@ export interface Account {
 }
 
 export type RoomMode = 'mission' | 'battle';
+import type { Profile } from './store';
 
 export type NetMsg = { t: string; [k: string]: unknown };
 
@@ -30,7 +31,8 @@ export class Net {
   field = 'ember';
   pot = 0;
   roomStarted = false;
-  private creds: { name: string; pin: string } | null = null;
+  /** Full profile from the server (store items, equipped skins, favourite gun). */
+  profile: Profile | null = null;
   onAccount: () => void = () => {};
   onMessage: (from: string, d: NetMsg) => void = () => {};
   onRoster: () => void = () => {};
@@ -74,6 +76,7 @@ export class Net {
         reject(new Error(this.error));
       };
       ws.onclose = () => {
+        if (this.ws !== ws) return; // an old socket we replaced on purpose (reconnect)
         this.connected = false;
         this.code = '';
         this.ws = null;
@@ -111,8 +114,13 @@ export class Net {
             this.onRoster();
             break;
           case 'account':
-            this.account = { name: m.name as string, coins: m.coins as number, wins: (m.wins as number) || 0 };
-            if (m.login) this.settle?.(null);
+            if (m.anon) {
+              this.account = null;
+              this.profile = null;
+            } else {
+              this.account = { name: m.name as string, coins: m.coins as number, wins: (m.wins as number) || 0 };
+              this.profile = (m.profile as Profile) ?? null;
+            }
             this.onAccount();
             break;
           case 'room':
@@ -171,16 +179,28 @@ export class Net {
     });
   }
 
-  /** Sign in (or create the account on first use). */
-  async login(name: string, pin: string) {
+  /** Ask the server to reload our profile (after a store purchase or sign-in change). */
+  whoami() {
+    this.raw({ t: 'whoami' });
+  }
+
+  /** Reconnect so the server reads the new session cookie (after signing in or out). */
+  async reconnect() {
+    const old = this.ws;
+    if (old) {
+      old.onmessage = null;
+      old.onclose = null;
+      old.close();
+    }
+    this.ws = null;
+    this.connected = false;
+    this.account = null;
+    this.profile = null;
     await this.connect();
-    await this.request({ t: 'login', name, pin });
-    this.creds = { name, pin };
   }
 
   private async ensureLogin() {
     await this.connect();
-    if (!this.account && this.creds) await this.request({ t: 'login', ...this.creds });
   }
 
   async create(name: string) {

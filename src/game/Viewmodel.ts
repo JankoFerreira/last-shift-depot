@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { muzzleTexture } from './textures';
-import { GUNS, MODEL_BUILDERS, WEAPONS, WeaponDef, WeaponId, WeaponModel } from './weapons';
+import { GUNS, PISTOLS, MODEL_BUILDERS, WEAPONS, WeaponDef, WeaponId, WeaponModel } from './weapons';
 
 export type FireResult = 'fired' | 'empty' | 'busy' | 'none';
 
@@ -41,9 +41,11 @@ export class Viewmodel {
   camera: THREE.PerspectiveCamera;
   slots: WeaponId[] = ['rifle', 'pistol'];
   slot = 0;
-  ammo: Record<WeaponId, number> = { pistol: 12, smg: 32, shotgun: 6, rifle: 30, marksman: 6, knife: 1, spear: 0 };
+  ammo = Object.fromEntries(Object.values(WEAPONS).map((w) => [w.id, w.magSize])) as Record<WeaponId, number>;
   /** Spare rounds per gun. Only used when `infinite` is off (battle mode). */
-  reserve: Record<WeaponId, number> = { pistol: 0, smg: 0, shotgun: 0, rifle: 0, marksman: 0, knife: 0, spear: 0 };
+  reserve = Object.fromEntries(Object.values(WEAPONS).map((w) => [w.id, 0])) as Record<WeaponId, number>;
+  /** The sidearm you always carry (bought in the store: Viper, Needle, Ironclad). */
+  sidearm: WeaponId = 'pistol';
   infinite = true;
   private swingT = 0;
   reloading = false;
@@ -56,6 +58,9 @@ export class Viewmodel {
   private root = new THREE.Group();
   private gun = new THREE.Group();
   private models = new Map<WeaponId, WeaponModel>();
+  /** Attachments bought during a match, per gun. */
+  mods = new Map<WeaponId, { scope?: boolean; silencer?: boolean; grip?: boolean }>();
+  private skin: { armor: number; visor: number; pattern?: string } | null = null;
   private flash: THREE.Group;
   private flashT = 0;
   private flashFresh = false;
@@ -122,7 +127,84 @@ export class Viewmodel {
   }
   /** Scoped weapon fully aimed: the game hides the model and shows the scope overlay. */
   get scoped() {
-    return this.def.scope && this.adsT > 0.85 && !this.reloading;
+    return (this.def.scope || !!this.mods.get(this.id)?.scope) && this.adsT > 0.85 && !this.reloading;
+  }
+  get mod() {
+    return this.mods.get(this.id) ?? {};
+  }
+  /** ADS field of view: a scope zooms in further. */
+  get adsFov() {
+    return this.mod.scope && !this.def.scope ? Math.min(this.def.adsFov, 32) : this.def.adsFov;
+  }
+  get recoilMul() {
+    return this.mod.grip ? 0.6 : 1;
+  }
+  get damageMul() {
+    return this.mod.silencer ? 0.92 : 1;
+  }
+
+  /** Fit an attachment to the current gun (visible on the model). */
+  attach(what: 'scope' | 'silencer' | 'grip') {
+    const id = this.id;
+    const cur = { ...(this.mods.get(id) ?? {}) };
+    if (cur[what]) return false;
+    cur[what] = true;
+    this.mods.set(id, cur);
+    const m = this.model(id);
+    const d = this.def;
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1c1e22, metalness: 0.6, roughness: 0.45 });
+    const part = new THREE.Group();
+    part.userData.attachment = what;
+    if (what === 'silencer') {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 14), dark);
+      c.rotation.x = Math.PI / 2;
+      c.position.set(d.muzzle[0], d.muzzle[1], d.muzzle[2] - 0.07);
+      part.add(c);
+      m.flashAnchor.position.z = d.muzzle[2] - 0.15;
+    } else if (what === 'scope') {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.16, 14), dark);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.set(0, d.sightY + 0.03, d.adsZ * 0.2 - 0.05);
+      part.add(tube);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.015, 14), new THREE.MeshBasicMaterial({ color: 0x4fa8ff, transparent: true, opacity: 0.5 }));
+      lens.position.set(0, d.sightY + 0.03, d.adsZ * 0.2 - 0.131);
+      lens.rotation.y = Math.PI;
+      part.add(lens);
+    } else {
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.07, 0.03), dark);
+      grip.position.set(0, -0.03, d.muzzle[2] * 0.45);
+      part.add(grip);
+    }
+    m.group.add(part);
+    return true;
+  }
+
+  /** Recolour every gun with a store gun skin (or back to factory with null). */
+  setSkin(skin: { armor: number; visor: number; pattern?: string } | null) {
+    this.skin = skin;
+    for (const m of this.models.values()) this.paint(m);
+  }
+  private paint(m: WeaponModel) {
+    const skin = this.skin;
+    m.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
+      const role = mat?.userData?.role;
+      if (!role) return;
+      if (!mat.userData.orig) mat.userData.orig = { color: mat.color.getHex(), emissive: mat.emissive.getHex(), metalness: mat.metalness, roughness: mat.roughness };
+      const o0 = mat.userData.orig;
+      if (!skin) {
+        mat.color.setHex(o0.color);
+        mat.emissive.setHex(o0.emissive);
+        mat.metalness = o0.metalness;
+        mat.roughness = o0.roughness;
+      } else if (role === 'polymer' || role === 'frame') {
+        mat.color.setHex(skin.armor);
+        mat.metalness = skin.pattern === 'metal' ? 0.95 : o0.metalness;
+        mat.roughness = skin.pattern === 'metal' ? 0.22 : o0.roughness;
+      } else if (role === 'accent') mat.emissive.setHex(skin.visor);
+      else if (role === 'dark' && skin.pattern === 'metal') mat.color.setHex(skin.armor).multiplyScalar(0.8);
+    });
   }
   get busy() {
     return this.reloading || this.lowerT > 0 || this.equipT > 0.15 || this.throwT > 0;
@@ -144,15 +226,34 @@ export class Viewmodel {
     if (!m) {
       m = MODEL_BUILDERS[id]();
       m.group.visible = false;
+      this.paint(m);
       this.gun.add(m.group);
       this.models.set(id, m);
     }
     return m;
   }
 
+  /** Attachments go with the gun when you drop it. */
+  stripMods(id: WeaponId) {
+    this.mods.delete(id);
+    const m = this.models.get(id);
+    if (!m) return;
+    for (const c of [...m.group.children]) if (c.userData.attachment) m.group.remove(c);
+    m.flashAnchor.position.set(...WEAPONS[id].muzzle);
+  }
+
+  /** Take every attachment off (new match). */
+  clearMods() {
+    this.mods.clear();
+    for (const [id, m] of this.models) {
+      for (const c of [...m.group.children]) if (c.userData.attachment) m.group.remove(c);
+      m.flashAnchor.position.set(...WEAPONS[id].muzzle);
+    }
+  }
+
   setLoadout(primary: WeaponId) {
     this.infinite = true;
-    this.slots = [primary, 'pistol'];
+    this.slots = [primary, this.sidearm];
     for (const id of Object.keys(this.ammo) as WeaponId[]) this.ammo[id] = WEAPONS[id].magSize;
     this.slot = 0;
     this.reset();
@@ -161,12 +262,12 @@ export class Viewmodel {
   /** Battle mode: just the pistol with 7 rounds and nothing spare. */
   setBattleLoadout() {
     this.infinite = false;
-    this.slots = ['pistol'];
+    this.slots = [this.sidearm];
     for (const id of Object.keys(this.ammo) as WeaponId[]) {
       this.ammo[id] = 0;
       this.reserve[id] = 0;
     }
-    this.ammo.pistol = 7;
+    this.ammo[this.sidearm] = Math.min(7, WEAPONS[this.sidearm].magSize);
     this.ammo.knife = 1;
     this.slot = 0;
     this.reset();
@@ -184,14 +285,16 @@ export class Viewmodel {
       this.ammo.spear = Math.min(WEAPONS.spear.magSize, this.ammo.spear + 1);
     } else if (id === 'knife') {
       if (!this.has('knife')) this.slots.push('knife');
-    } else if (id === 'pistol') {
-      this.reserve.pistol += 12;
+    } else if (PISTOLS.includes(id)) {
+      // any pistol pickup tops up the sidearm
+      this.reserve[this.sidearm] += WEAPONS[this.sidearm].magSize;
     } else if (this.has(id)) {
       this.reserve[id] += WEAPONS[id].magSize * 2;
     } else {
-      const cur = this.slots.find((s) => s !== 'pistol' && GUNS.includes(s));
+      const cur = this.slots.find((s) => !PISTOLS.includes(s) && GUNS.includes(s));
       if (cur) {
         dropped = cur;
+        this.stripMods(cur);
         this.slots[this.slots.indexOf(cur)] = id;
       } else this.slots.unshift(id);
       this.ammo[id] = WEAPONS[id].magSize;
@@ -211,7 +314,7 @@ export class Viewmodel {
   /** Keep a stable order: primary, pistol, knife, spear. */
   private sortSlots() {
     const cur = this.id;
-    const order = (w: WeaponId) => (w === 'pistol' ? 1 : w === 'knife' ? 2 : w === 'spear' ? 3 : 0);
+    const order = (w: WeaponId) => (PISTOLS.includes(w) ? 1 : w === 'knife' ? 2 : w === 'spear' ? 3 : 0);
     this.slots.sort((a, b) => order(a) - order(b));
     this.slot = Math.max(0, this.slots.indexOf(cur));
   }

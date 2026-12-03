@@ -5,6 +5,8 @@ import { PRIMARIES, WEAPONS, WeaponId } from './game/weapons';
 import { ARENAS } from './game/arenas';
 import { Quality } from './game/settings';
 import { FIELD_INFO } from './game/battle/fields';
+import { AccountMenu, LoginScreen, useAuth } from './auth';
+import { StoreScreen } from './StoreScreen';
 
 const CONTROLS: [string, string][] = [
   ['WASD', 'Move'],
@@ -233,7 +235,9 @@ export default function App() {
   const [name, setName] = useState('Operator');
   const [code, setCode] = useState('');
   const [netErr, setNetErr] = useState('');
-  const [pin, setPin] = useState('');
+  const [showLogin, setShowLogin] = useState(false);
+  const [showStore, setShowStore] = useState(false);
+  const auth = useAuth();
   const [stakeIn, setStakeIn] = useState('0');
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -287,16 +291,12 @@ export default function App() {
   const inRoom = !!hud?.coop;
   const waitingForHost = inRoom && !hud?.isHost;
 
-  const signIn = async () => {
-    setNetErr('');
-    setBusy(true);
-    try {
-      await g().login(name, pin);
-    } catch (e) {
-      setNetErr(e instanceof Error ? e.message : String(e));
-    }
-    setBusy(false);
-  };
+  // signing in or out: reconnect so the game server sees the new profile
+  useEffect(() => {
+    if (auth.status === 'loading' || !gameRef.current) return;
+    gameRef.current.refreshAccount(true);
+    if (auth.status === 'signed-in') setShowLogin(false);
+  }, [auth.status, auth.user?.id]);
 
   const myRow = hud?.roomPlayers.find((p) => p.you);
   const pot = hud?.roomPlayers.reduce((a, p) => a + p.stake, 0) ?? 0;
@@ -495,6 +495,23 @@ export default function App() {
           <div className="panel wide">
             <div className="stripe" />
             <div className="kicker">4 ARENAS · OBJECTIVES · EXTRACTION · CO-OP FOR 4</div>
+            <div className="profilebar">
+              {auth.status === 'signed-in' ? (
+                <>
+                  <span className="coins" data-testid="coins-top">
+                    ◉ {hud?.account?.coins ?? '…'}
+                  </span>
+                  <button data-testid="open-store" onClick={() => setShowStore(true)}>
+                    STORE
+                  </button>
+                  <AccountMenu />
+                </>
+              ) : (
+                <button data-testid="open-login-top" onClick={() => setShowLogin(true)}>
+                  SIGN IN / CREATE PROFILE
+                </button>
+              )}
+            </div>
             <h1>LAST SHIFT</h1>
             <p className="tag">
               The depot's drones and patrol robots went rogue at the end of the night shift. Restore power, recover the data, hold the line, and get the last shift out alive.
@@ -510,30 +527,11 @@ export default function App() {
 
             {mode === 'coop' && !inRoom && !hud?.account && (
               <div className="lobby">
-                <div className="section-label">SIGN IN · YOUR COINS ARE KEPT ON THE SERVER</div>
-                <div className="lobby-row">
-                  <label className="field grow">
-                    <span>Callsign</span>
-                    <input data-testid="name" value={name} maxLength={16} onChange={(e) => setName(e.target.value)} />
-                  </label>
-                  <label className="field">
-                    <span>4-digit PIN</span>
-                    <input
-                      data-testid="pin"
-                      className="pin"
-                      type="password"
-                      inputMode="numeric"
-                      value={pin}
-                      maxLength={4}
-                      onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                      onKeyDown={(e) => e.key === 'Enter' && pin.length === 4 && signIn()}
-                    />
-                  </label>
-                  <button className="primary" data-testid="sign-in" disabled={busy || pin.length !== 4 || name.trim().length < 2} onClick={signIn}>
-                    SIGN IN
-                  </button>
-                </div>
-                <div className="hint">New callsign? This creates it with 100 coins. Remember your PIN: it protects your coins.</div>
+                <div className="section-label">CO-OP NEEDS A PROFILE</div>
+                <p className="tag">Create a free profile to play with friends. You start with 100 coins for battle stakes, traps, skins and better guns.</p>
+                <button className="primary" data-testid="open-login" onClick={() => setShowLogin(true)}>
+                  {auth.status === 'signed-in' ? 'CONNECTING…' : 'SIGN IN / CREATE PROFILE'}
+                </button>
                 {netErr && <div className="neterr">{netErr}</div>}
               </div>
             )}
@@ -921,6 +919,34 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {showLogin && auth.status !== 'signed-in' && (
+        <div className="login-overlay" data-testid="login">
+          <LoginScreen />
+          <button className="login-close" onClick={() => setShowLogin(false)}>
+            ✕ CLOSE
+          </button>
+        </div>
+      )}
+      {showStore && s === 'menu' && auth.status === 'signed-in' && <StoreScreen onClose={() => setShowStore(false)} onChanged={() => g().refreshAccount()} />}
+
+      {hud?.upgrade && hud.upgrade.open && playing && (
+        <div className="upmenu" data-testid="upmenu">
+          <div className="up-title">
+            UPGRADE · ◉ {hud.account?.coins ?? 0}
+          </div>
+          {hud.upgrade.options.map((o) => (
+            <div key={o.id} className={`up-opt ${o.why ? 'off' : ''}`}>
+              <kbd>{o.key}</kbd>
+              <b>{o.label}</b>
+              <span className="price">◉ {o.price}</span>
+              {o.why && <small>{o.why}</small>}
+            </div>
+          ))}
+          <div className="up-foot">U closes</div>
+        </div>
+      )}
+      {hud?.upgrade && playing && !hud.upgrade.open && (hud.upgrade.msg || hud.upgrade.hint) && <div className="uphint">{hud.upgrade.msg || hud.upgrade.hint}</div>}
 
       {hud && hud.coinMsgId > 0 && (
         <div className="cointoast" key={`coin${hud.coinMsgId}`} data-testid="coin-toast">

@@ -13,6 +13,9 @@ type BufName =
   | 'shotShotgun'
   | 'shotRifle'
   | 'shotMarksman'
+  | 'rocket'
+  | 'growl'
+  | 'roar'
   | 'pump'
   | 'bolt'
   | 'switch'
@@ -179,6 +182,16 @@ export class AudioEngine {
     shot('shotSmg', { len: 0.3, crack: 0.003, bodyA: 0.45, bodyDecay: 60, thumpF: 190, thumpDecay: 40, thump: 0.8, tail: 0.9, tailDecay: 14, tailA: 0.08, mech: 0.35 });
     shot('shotShotgun', { len: 1.0, crack: 0.008, bodyA: 0.18, bodyDecay: 18, thumpF: 110, thumpDecay: 9, thump: 1.8, tail: 2.4, tailDecay: 4, tailA: 0.04, mech: 0.1 });
     shot('shotRifle', { len: 0.6, crack: 0.003, bodyA: 0.5, bodyDecay: 30, thumpF: 140, thumpDecay: 20, thump: 1.2, tail: 1.8, tailDecay: 6, tailA: 0.07, mech: 0.2 });
+    {
+      // rocket launch: a whoosh with a low thump
+      const f = lp(0.12);
+      this.make('rocket', 1.2, (t) => f(rnd()) * Math.exp(-t * 2.2) * 1.6 + Math.sin(TAU * (70 - t * 30) * t) * Math.exp(-t * 7) * 1.2);
+      // animals
+      const g1 = lp(0.04);
+      this.make('growl', 0.9, (t) => (g1(rnd()) * 0.8 + Math.sin(TAU * 85 * t + Math.sin(TAU * 7 * t) * 3) * 0.5) * Math.sin(Math.PI * Math.min(1, t / 0.9)) * 1.4);
+      const g2 = lp(0.08);
+      this.make('roar', 1.4, (t) => (g2(rnd()) * 0.9 + Math.sin(TAU * (140 - t * 50) * t + Math.sin(TAU * 11 * t) * 4) * 0.6) * Math.sin(Math.PI * Math.min(1, t / 1.4)) * 1.6);
+    }
     shot('shotMarksman', { len: 1.5, crack: 0.005, bodyA: 0.55, bodyDecay: 22, thumpF: 120, thumpDecay: 10, thump: 1.6, tail: 2.6, tailDecay: 2.6, tailA: 0.05, mech: 0.1 });
     const metal = (freqs: number[], decay: number, noiseAmt: number) => (t: number) => {
       let s = 0;

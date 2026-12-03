@@ -21,7 +21,35 @@ export const MOUNTAINS = [
 export const VOLCANO = { x: -5, z: -122, rim: 46, crater: 11, outer: 50, lava: 38.4 };
 const PLAZA_H = 2.2;
 
+/** Building sites: the ground is levelled under and around each one so doors meet the floor. */
+export const SITES: { x: number; z: number; r: number }[] = [
+  { x: -58, z: 18, r: 4.5 },
+  { x: 78, z: -8, r: 4.5 },
+  { x: -30, z: 30, r: 4.5 },
+  { x: -60, z: -44, r: 5 },
+  { x: 60, z: -48, r: 4 },
+  { x: -110, z: 30, r: 4 },
+];
+const siteH: number[] = [];
+
 function heightFn(x: number, z: number) {
+  let h = rawHeight(x, z);
+  SITES.forEach((st, i) => {
+    const d = Math.hypot(x - st.x, z - st.z);
+    if (d > st.r + 6) return;
+    if (siteH[i] === undefined) siteH[i] = rawHeight(st.x, st.z);
+    h = THREE.MathUtils.lerp(siteH[i], h, smoothstep(st.r, st.r + 6, d));
+  });
+  return h;
+}
+
+/** Near a building site? (keeps trees and rocks out of doorways) */
+export function nearSite(x: number, z: number, pad = 3) {
+  if (Math.hypot(x - LAKE.x, z - LAKE.y) < 6) return true;
+  return SITES.some((st) => Math.hypot(x - st.x, z - st.z) < st.r + pad);
+}
+
+function rawHeight(x: number, z: number) {
   let h = 2 + fbm(x / 60, z / 60, 3) * 2.4 + fbm(x / 17, z / 17, 9, 3) * 0.6;
   // centre plaza: flat
   const dc = Math.hypot(x, z);
@@ -47,9 +75,9 @@ function heightFn(x: number, z: number) {
   const dl = Math.hypot(x - LAKE.x, z - LAKE.y);
   const lake = THREE.MathUtils.lerp(-1.9, h, smoothstep(LAKE_R - 8, LAKE_R + 4, dl));
   h = Math.min(h, river, lake);
-  // island in the lake
+  // island in the lake, with a flat top for the shack
   const di = Math.hypot(x - LAKE.x, z - LAKE.y);
-  h = Math.max(h, -1.9 + 6.8 * (1 - smoothstep(3, ISLAND_R + 2, di)));
+  h = Math.max(h, -1.9 + 6.8 * (1 - smoothstep(4.5, ISLAND_R + 2, di)));
   return h;
 }
 
@@ -214,6 +242,239 @@ function rock(w: World, x: number, z: number, s: number, ground: (x: number, z: 
   w.colliders.push(makeBox(x - hx, y - 1, z - hz, x + hx, y + s * m.scale.y * 0.85, z + hz));
 }
 
+// ---------------------------------------------------------------- the crash site
+/**
+ * The loot centre: a cargo plane that came down on the plaza. Hull broken in two with an open
+ * cargo bay you can walk into, a snapped wing, a burning engine, spilled crates, sandbag cover,
+ * and a supply beacon whose beam can be seen from anywhere on the island.
+ */
+function buildCrashSite(w: World) {
+  const Y = PLAZA_H;
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x6b7360, roughness: 0.6, metalness: 0.4 });
+  const hullDark = new THREE.MeshStandardMaterial({ color: 0x3e4438, roughness: 0.7, metalness: 0.4 });
+  const scorch = new THREE.MeshStandardMaterial({ color: 0x1a1816, roughness: 1 });
+  const interior = new THREE.MeshStandardMaterial({ color: 0x2a2e2a, roughness: 0.9, side: THREE.BackSide });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x0c1418, roughness: 0.1, metalness: 0.8 });
+  const add = (o: THREE.Object3D) => {
+    o.traverse((c) => {
+      c.castShadow = true;
+      c.receiveShadow = true;
+    });
+    w.scene.add(o);
+    return o;
+  };
+
+  // scorched pad and a dug-in skid mark
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(15, 15.6, 0.4, 48), w.mats.dock);
+  pad.position.set(0, Y - 0.15, 0);
+  pad.receiveShadow = true;
+  w.scene.add(pad);
+  const skid = new THREE.Mesh(new THREE.PlaneGeometry(40, 5), scorch);
+  skid.rotation.x = -Math.PI / 2;
+  skid.position.set(-22, Y + 0.06, -9);
+  w.scene.add(skid);
+
+  // rear hull: an open cargo bay you can walk into (along X, north of the centre)
+  const R = 2.5;
+  const z = -9;
+  const bay = new THREE.Group();
+  // open on the side facing the centre (+Z), from the floor up past head height
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 10, 24, 1, true, Math.PI * 0.15, Math.PI * 1.2), hullMat);
+  shell.rotation.z = Math.PI / 2;
+  bay.add(shell);
+  const inside = new THREE.Mesh(new THREE.CylinderGeometry(R - 0.12, R - 0.12, 10, 24, 1, true, Math.PI * 0.15, Math.PI * 1.2), interior);
+  inside.rotation.copy(shell.rotation);
+  bay.add(inside);
+  bay.position.set(1, Y + R - 0.6, z);
+  add(bay);
+  // floor, walls and roof of the bay as colliders (the open side faces the centre, +Z)
+  w.collider([-4, Y - 0.2, z - R], [6, Y + 0.05, z + R - 0.4]);
+  w.box([-4, Y + 0.05, z - R], [6, Y + 3.9, z - R + 0.25], hullDark, true, false).visible = false;
+  w.collider([-4, Y + 3.9, z - R], [6, Y + 4.4, z + R]);
+  // ribs inside
+  for (let i = 0; i < 6; i++) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(R - 0.15, 0.06, 6, 20, Math.PI * 1.4), hullDark);
+    rib.rotation.y = Math.PI / 2;
+    rib.rotation.z = Math.PI * 0.35;
+    rib.position.set(-3 + i * 1.7, Y + R - 0.6, z);
+    add(rib);
+  }
+  // tail: the fin standing tall, with a red light on top
+  const tail = new THREE.Group();
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.4, R, 6, 20), hullMat);
+  cone.rotation.z = Math.PI / 2;
+  cone.position.x = 3;
+  tail.add(cone);
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(3.6, 4.5, 0.3), hullMat);
+  fin.position.set(4.2, 3, 0);
+  fin.rotation.z = -0.35;
+  tail.add(fin);
+  const stab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.2, 7.5), hullMat);
+  stab.position.set(4.6, 0.6, 0);
+  tail.add(stab);
+  const beaconLamp = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff2020 }));
+  beaconLamp.position.set(5.4, 5.2, 0);
+  tail.add(beaconLamp);
+  tail.position.set(6, Y + R - 0.6, z);
+  add(tail);
+  w.collider([6, Y - 0.2, z - R], [12, Y + 3.6, z + R]);
+  w.collider([9.5, Y + 3.6, z - 0.3], [12.5, Y + 7.5, z + 0.3]);
+  const tailLight = new THREE.PointLight(0xff2020, 0, 14, 2);
+  tailLight.position.set(11.4, Y + 7.2, z);
+  w.scene.add(tailLight);
+
+  // front hull: snapped off and twisted, cockpit glass, half buried
+  const front = new THREE.Group();
+  const fh = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 7, 24), hullMat);
+  fh.rotation.z = Math.PI / 2;
+  front.add(fh);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(R, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), hullMat);
+  nose.rotation.z = Math.PI / 2;
+  nose.position.x = -3.5;
+  nose.scale.set(1, 1.5, 1);
+  front.add(nose);
+  const cock = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 2.2), glass);
+  cock.position.set(-3.6, 1.6, 0);
+  cock.rotation.z = 0.5;
+  front.add(cock);
+  const torn = new THREE.Mesh(new THREE.CircleGeometry(R, 24), scorch);
+  torn.rotation.y = Math.PI / 2;
+  torn.position.x = 3.51;
+  front.add(torn);
+  front.position.set(-9, Y + R - 0.9, z - 1.2);
+  front.rotation.set(0.12, -0.35, 0.06);
+  add(front);
+  w.collider([-13.5, Y - 0.2, z - 4.2], [-5.2, Y + 3.6, z + 1.6]);
+
+  // wings: one still on the hull pointing south-east, one snapped off and lying in the grass
+  const wingMat = new THREE.MeshStandardMaterial({ color: 0x5f6656, roughness: 0.6, metalness: 0.35 });
+  const wing1 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.28, 13), wingMat);
+  wing1.position.set(2, Y + 2.9, z - 8.6);
+  wing1.rotation.set(0.05, 0, -0.04);
+  add(wing1);
+  w.collider([0.3, Y + 2.6, z - 15.1], [3.7, Y + 3.2, z - 2.1]);
+  const engine = (x: number, y: number, zz: number, burning: boolean) => {
+    const e = new THREE.Group();
+    const nac = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 3.2, 16), burning ? scorch : hullDark);
+    nac.rotation.z = Math.PI / 2;
+    e.add(nac);
+    for (let i = 0; i < 4; i++) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.6, 0.3), hullDark);
+      blade.position.x = -1.7;
+      blade.rotation.x = (i / 4) * Math.PI + (burning ? 0.3 : 0);
+      e.add(blade);
+    }
+    e.position.set(x, y, zz);
+    add(e);
+    return e;
+  };
+  engine(1.6, Y + 2.1, z - 6.5, false);
+  engine(1.4, Y + 0.9, z + 7.8, true);
+  const wing2 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.28, 10), wingMat);
+  wing2.position.set(3.5, Y + 0.7, z + 9.5);
+  wing2.rotation.set(-0.25, 0.5, 0.1);
+  add(wing2);
+  w.collider([0.5, Y - 0.2, z + 5.5], [6.5, Y + 1.6, z + 13.5]);
+
+  // fire on the broken engine
+  const fireLight = new THREE.PointLight(0xff6a20, 60, 18, 1.8);
+  fireLight.position.set(1.4, Y + 2, z + 7.8);
+  w.scene.add(fireLight);
+  const N = 120;
+  const fpos = new Float32Array(N * 3);
+  const fseed = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    fpos.set([1.4, Y + 1.2, z + 7.8], i * 3);
+    fseed[i] = Math.random();
+  }
+  const fg = new THREE.BufferGeometry();
+  fg.setAttribute('position', new THREE.BufferAttribute(fpos, 3));
+  fg.setAttribute('seed', new THREE.BufferAttribute(fseed, 1));
+  const fireMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uTime: { value: 0 }, uScale: { value: 600 } },
+    vertexShader: `attribute float seed; uniform float uTime; uniform float uScale; varying float vT; varying float vS;
+      void main(){ float t = fract(seed * 7.0 + uTime * (0.9 + seed * 0.6)); vec3 p = position;
+        float a = seed * 50.0; p.x += sin(a) * 0.6 * (1.0 - t); p.z += cos(a) * 0.6 * (1.0 - t); p.y += t * 3.2;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_PointSize = (1.6 - t) * 1.4 * uScale / -mv.z; vT = t; vS = seed; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying float vT; varying float vS; void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) discard;
+      vec3 col = mix(vec3(1.0, 0.85, 0.4), vec3(1.0, 0.25, 0.05), vT); gl_FragColor = vec4(col, (1.0 - d * 2.0) * (1.0 - vT) * 0.9); }`,
+  });
+  const fire = new THREE.Points(fg, fireMat);
+  fire.frustumCulled = false;
+  w.scene.add(fire);
+
+  // the supply beacon: a tall amber beam you can see from anywhere
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xffb21a, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.4, 160, 16, 1, true), beamMat);
+  beam.position.set(0, Y + 80, 0);
+  w.scene.add(beam);
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.3, 160, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe0a0, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+  core.position.copy(beam.position);
+  w.scene.add(core);
+  const beacon = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 0.9, 12), hullDark);
+  base.position.y = 0.45;
+  beacon.add(base);
+  const lens = new THREE.Mesh(new THREE.SphereGeometry(0.45, 14, 10), new THREE.MeshStandardMaterial({ color: 0x331a00, emissive: 0xffb21a, emissiveIntensity: 3 }));
+  lens.position.y = 1.1;
+  beacon.add(lens);
+  beacon.position.set(0, Y, 0);
+  add(beacon);
+  w.collider([-0.8, Y, -0.8], [0.8, Y + 1.2, 0.8]);
+  const glow = new THREE.PointLight(0xffb21a, 40, 20, 1.6);
+  glow.position.set(0, Y + 2.5, 0);
+  w.scene.add(glow);
+
+  // spilled cargo and sandbag cover around the pile
+  w.crate(5.5, -4.6, 2, Y);
+  w.crate(-4.8, -5.4, 1, Y);
+  w.crate(-12, 3, 2, Y);
+  w.crate(12.5, 2.5, 1, Y);
+  w.crate(-3, 12.5, 2, Y);
+  w.crate(4, 12, 1, Y);
+  const bag = new THREE.MeshStandardMaterial({ color: 0x8a7c5a, roughness: 1 });
+  const sandbags = (a0: number, a1: number, r: number) => {
+    const n = Math.ceil((a1 - a0) * r / 0.9);
+    for (let i = 0; i <= n; i++) {
+      const a = a0 + ((a1 - a0) * i) / n;
+      const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.5, 4, 8), bag);
+      m.rotation.z = Math.PI / 2;
+      m.rotation.y = -a;
+      m.position.set(Math.cos(a) * r, Y + 0.3, Math.sin(a) * r);
+      m.castShadow = true;
+      w.scene.add(m);
+      const m2 = m.clone();
+      m2.position.y = Y + 0.78;
+      w.scene.add(m2);
+    }
+    // collider per short arc segment
+    const segs = Math.ceil((a1 - a0) * r / 2);
+    for (let i = 0; i < segs; i++) {
+      const a = a0 + ((a1 - a0) * (i + 0.5)) / segs;
+      const cx = Math.cos(a) * r;
+      const cz = Math.sin(a) * r;
+      w.collider([cx - 0.8, Y, cz - 0.8], [cx + 0.8, Y + 1.05, cz + 0.8]);
+    }
+  };
+  sandbags(Math.PI * 0.15, Math.PI * 0.45, 14);
+  sandbags(Math.PI * 0.6, Math.PI * 0.9, 14);
+  sandbags(-Math.PI * 0.05, Math.PI * 0.05, 14.5);
+  sandbags(Math.PI * 0.95, Math.PI * 1.05, 14.5);
+
+  w.animated.push((time) => {
+    fireMat.uniforms.uTime.value = time;
+    fireLight.intensity = 50 + Math.sin(time * 13) * 12 + Math.sin(time * 31) * 6;
+    beamMat.opacity = 0.18 + Math.sin(time * 1.6) * 0.05;
+    const on = Math.sin(time * 4) > 0.6;
+    tailLight.intensity = on ? 30 : 0;
+    (beaconLamp.material as THREE.MeshBasicMaterial).color.setHex(on ? 0xff2020 : 0x330000);
+    lens.rotation.y = time;
+  });
+}
+
 // ---------------------------------------------------------------- the island
 export function buildEmber(w: World) {
   const t = emberTerrain();
@@ -263,28 +524,8 @@ export function buildEmber(w: World) {
   w.collider([-HALF, -10, -HALF], [-E, 80, HALF]);
   w.collider([E, -10, -HALF], [HALF, 80, HALF]);
 
-  // ------------------------------------------------ the cornucopia (loot centre)
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(15, 15.6, 0.4, 48), w.mats.dock);
-  pad.position.set(0, PLAZA_H - 0.15, 0);
-  pad.receiveShadow = true;
-  w.scene.add(pad);
-  for (const [px, pz] of [
-    [-7, -7],
-    [7, -7],
-    [-7, 7],
-    [7, 7],
-  ])
-    w.box([px - 0.35, PLAZA_H, pz - 0.35], [px + 0.35, PLAZA_H + 6, pz + 0.35], w.mats.darkMetal);
-  w.box([-8.5, PLAZA_H + 6, -8.5], [8.5, PLAZA_H + 6.3, 8.5], w.mats.rust);
-  const glow = new THREE.PointLight(0xffc070, 30, 22, 1.6);
-  glow.position.set(0, PLAZA_H + 5.2, 0);
-  w.scene.add(glow);
-  // supply crates in a ring, low enough to vault
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    w.crate(Math.cos(a) * 11.5, Math.sin(a) * 11.5, i % 2 ? 1 : 2, PLAZA_H);
-  }
-  w.box([-1.2, PLAZA_H, -0.8], [1.2, PLAZA_H + 0.9, 0.8], w.containerMats[2]);
+  // ------------------------------------------------ the loot centre: a crashed cargo plane
+  buildCrashSite(w);
 
   // ------------------------------------------------ bridge over the river
   {
@@ -404,6 +645,7 @@ export function buildEmber(w: World) {
     if (Math.max(Math.abs(x), Math.abs(z)) > 150) return false;
     if (Math.hypot(x - VOLCANO.x, z - VOLCANO.z) < 52) return false;
     if (Math.abs(x + 40) < 5 && Math.abs(z - riverZ(-40)) < 20) return false;
+    if (nearSite(x, z, 4)) return false;
     const n = t.normal(x, z);
     return n.y > 0.78;
   };
@@ -470,7 +712,7 @@ export function buildEmber(w: World) {
   for (let i = 0; i < 140; i++) {
     const x = (r() * 2 - 1) * 148;
     const z = (r() * 2 - 1) * 148;
-    if (Math.hypot(x, z) < 24 || ground(x, z) < 0.3) continue;
+    if (Math.hypot(x, z) < 24 || ground(x, z) < 0.3 || nearSite(x, z, 3)) continue;
     rock(w, x, z, 0.6 + r() * 1.6, ground, rockMat, r);
   }
   // big boulders around the plaza for cover

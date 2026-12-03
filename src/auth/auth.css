@@ -1,0 +1,161 @@
+/* @ferion/auth-react — all colours come from --fa-* variables set by <AuthProvider config.theme> */
+
+.fa-screen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: var(--fa-bg);
+  font-family: var(--fa-font);
+  color: var(--fa-ink);
+  box-sizing: border-box;
+}
+.fa-screen *, .fa-overlay *, .fa-account * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+.fa-small .fa-link { display: inline-block; padding: 12px 4px; }
+
+.fa-card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--fa-card);
+  border: 1px solid var(--fa-line);
+  border-radius: calc(var(--fa-radius) + 4px);
+  padding: 28px 24px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+}
+.fa-brand { text-align: center; margin-bottom: 18px; }
+.fa-brand h1 { font-size: 1.5rem; margin: 6px 0 2px; letter-spacing: -0.02em; }
+.fa-logo { display: inline-flex; color: var(--fa-accent); }
+.fa-h2 { font-size: 1.1rem; margin: 0 0 12px; }
+.fa-muted { color: var(--fa-muted); }
+.fa-small { font-size: 0.85rem; }
+.fa-center { text-align: center; }
+.fa-hint { font-size: 0.78rem; color: var(--fa-muted); font-weight: 400; }
+.fa-note {
+  background: color-mix(in srgb, var(--fa-accent) 12%, var(--fa-card));
+  border-radius: 10px; padding: 10px 12px; font-size: 0.9rem; margin: 0 0 14px;
+}
+.fa-error { color: var(--fa-danger); font-size: 0.9rem; margin: 0; font-weight: 500; }
+.fa-ok { color: #2f7a3e; font-size: 0.9rem; margin: 0 0 10px; font-weight: 500; }
+
+.fa-switch {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px;
+  background: color-mix(in srgb, var(--fa-line) 60%, var(--fa-bg)); border-radius: 12px; margin-bottom: 16px;
+}
+.fa-switch button {
+  border: 0; background: transparent; font: inherit; font-weight: 600; padding: 9px; min-height: 44px; border-radius: 9px;
+  color: var(--fa-muted); cursor: pointer;
+}
+.fa-switch button.on { background: var(--fa-card); color: var(--fa-ink); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+
+.fa-form { display: flex; flex-direction: column; gap: 14px; }
+.fa-form label, .fa-admin label { display: flex; flex-direction: column; gap: 5px; font-size: 0.88rem; font-weight: 600; color: var(--fa-muted); }
+.fa-form input, .fa-admin input, .fa-admin select {
+  font: inherit; font-size: 1rem; color: var(--fa-ink); background: var(--fa-card);
+  padding: 11px 12px; border: 1px solid var(--fa-line); border-radius: 10px; width: 100%;
+}
+.fa-form input:focus, .fa-admin input:focus, .fa-admin select:focus {
+  outline: 2px solid var(--fa-accent); outline-offset: 1px; border-color: transparent;
+}
+
+.fa-btn {
+  font: inherit; font-weight: 600; padding: 12px 16px; min-height: 48px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--fa-line); background: var(--fa-card); color: var(--fa-ink);
+}
+.fa-btn:disabled { opacity: 0.6; cursor: default; }
+.fa-primary { background: var(--fa-accent); color: var(--fa-accent-ink); border-color: var(--fa-accent); }
+.fa-link {
+  background: none; border: 0; padding: 0; font: inherit; color: var(--fa-ink);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.fa-danger-text { color: var(--fa-danger) !important; }
+.fa-footer { margin-top: 16px; font-size: 0.8rem; color: var(--fa-muted); text-align: center; }
+
+.fa-spinner {
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 3px solid var(--fa-line); border-top-color: var(--fa-accent);
+  animation: fa-spin 0.8s linear infinite;
+}
+@keyframes fa-spin { to { transform: rotate(360deg); } }
+
+/* Password field with show/hide button */
+.fa-pw { position: relative; display: block; }
+.fa-pw input { padding-right: 50px !important; }
+.fa-pw input::-ms-reveal, .fa-pw input::-ms-clear { display: none; } /* Edge adds its own eye button */
+.fa-pw-toggle {
+  position: absolute; top: 50%; right: 2px; transform: translateY(-50%);
+  width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
+  background: none; border: 0; border-radius: 8px; cursor: pointer; color: var(--fa-muted);
+}
+.fa-pw-toggle:hover { color: var(--fa-ink); background: color-mix(in srgb, var(--fa-line) 50%, transparent); }
+.fa-pw-toggle:focus-visible { outline: 2px solid var(--fa-accent); outline-offset: 0; }
+
+/* Light/dark switch */
+.fa-theme-toggle {
+  width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: inherit;
+}
+.fa-theme-toggle:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.fa-theme-toggle:focus-visible { outline: 2px solid var(--fa-accent, currentColor); outline-offset: 2px; }
+.fa-screen .fa-theme-toggle { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 12px; color: var(--fa-muted); }
+
+/* Account menu */
+.fa-account { position: relative; font-family: var(--fa-font); }
+.fa-avatar {
+  width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--fa-accent); color: var(--fa-accent-ink); font: inherit; font-weight: 700; font-size: 0.85rem;
+}
+.fa-menu {
+  position: absolute; right: 0; top: 52px; z-index: 50; min-width: 220px;
+  background: var(--fa-card); color: var(--fa-ink); border: 1px solid var(--fa-line);
+  border-radius: 12px; padding: 6px; box-shadow: 0 12px 30px rgba(0,0,0,0.15);
+}
+.fa-menu-head { display: flex; flex-direction: column; padding: 8px 10px 10px; border-bottom: 1px solid var(--fa-line); margin-bottom: 4px; }
+.fa-menu-head span { font-size: 0.8rem; color: var(--fa-muted); word-break: break-all; }
+.fa-badge { font-style: normal; font-size: 0.7rem; font-weight: 700; color: var(--fa-accent-ink); background: var(--fa-accent); align-self: flex-start; padding: 1px 7px; border-radius: 99px; margin-top: 4px; }
+.fa-menu button {
+  display: block; width: 100%; text-align: left; background: none; border: 0; font: inherit;
+  padding: 12px 12px; min-height: 46px; border-radius: 8px; cursor: pointer; color: var(--fa-ink);
+}
+.fa-menu button:hover { background: color-mix(in srgb, var(--fa-line) 60%, transparent); }
+
+/* Dialogs */
+.fa-overlay {
+  position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.4);
+  display: flex; align-items: flex-end; justify-content: center; font-family: var(--fa-font); color: var(--fa-ink);
+}
+@media (min-width: 600px) { .fa-overlay { align-items: center; } }
+.fa-dialog {
+  background: var(--fa-card); width: 100%; max-width: 420px; max-height: 90vh; overflow: auto;
+  border-radius: 18px 18px 0 0; padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+}
+.fa-dialog.wide { max-width: 640px; }
+@media (min-width: 600px) { .fa-dialog { border-radius: 18px; } }
+.fa-dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.fa-dialog-head h2 { margin: 0; font-size: 1.15rem; }
+.fa-x { background: none; border: 0; font-size: 1.8rem; line-height: 1; cursor: pointer; color: var(--fa-muted); width: 44px; height: 44px; margin: -8px -10px -8px 0; border-radius: 10px; }
+
+/* Admin */
+.fa-admin section + section { margin-top: 22px; }
+.fa-admin h3 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--fa-muted); margin: 0 0 10px; }
+.fa-inline { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.fa-inline input { grid-column: 1 / -1; }
+.fa-inline .fa-btn { padding: 10px 14px; }
+.fa-linkbox {
+  margin-top: 12px; padding: 12px; border-radius: 12px; display: flex; flex-direction: column; gap: 8px;
+  background: color-mix(in srgb, var(--fa-accent) 10%, var(--fa-card)); font-size: 0.88rem;
+}
+.fa-linkbox code { word-break: break-all; font-size: 0.82rem; }
+.fa-linkbox .fa-btn { align-self: flex-start; padding: 10px 16px; min-height: 44px; }
+.fa-rows { list-style: none; margin: 10px 0 0; padding: 0; }
+.fa-rows li {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px;
+  padding: 10px 0; border-bottom: 1px solid var(--fa-line);
+}
+.fa-rows li > div:first-child { display: flex; flex-direction: column; min-width: 0; }
+.fa-rows .fa-muted { font-size: 0.8rem; }
+.fa-rows.fa-disabled, .fa-rows li.fa-disabled { opacity: 0.55; }
+.fa-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.9rem; align-items: center; }
+.fa-actions .fa-link { min-height: 44px; padding: 0 2px; }

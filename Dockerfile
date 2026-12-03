@@ -13,6 +13,7 @@ ENV NODE_ENV=production PORT=80 DATA_DIR=/app/data
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY server ./server
+COPY --from=build /app/server-dist ./server-dist
 COPY --from=build /app/dist ./dist
 # coin accounts live here: mount a persistent volume at /app/data so redeploys keep them
 RUN mkdir -p /app/data

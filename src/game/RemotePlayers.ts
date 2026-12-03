@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildRobotModel, Parts } from './Robots';
+import { STORE_BY_ID } from './store';
 import type { Target } from './Enemies';
 import type { WeaponId } from './weapons';
 
@@ -17,6 +18,7 @@ export interface PState {
   it: number; // holding interact
   n: string;
   lv?: number; // battle mode: lives left
+  sk?: string; // store skin
 }
 
 const SPH = [
@@ -53,6 +55,19 @@ export class RemotePlayer {
   hidden = false;
   private tag: THREE.Sprite;
 
+  skin = '';
+  /** Store skins: armour and visor colours (others see what you bought). */
+  applySkin(id: string) {
+    this.skin = id;
+    const c = id ? STORE_BY_ID[id]?.colors : undefined;
+    this.parts.armor.color.setHex(c ? c.armor : 0x4c5238);
+    this.parts.armor.metalness = c?.pattern === 'metal' ? 0.95 : 0.55;
+    this.parts.armor.roughness = c?.pattern === 'metal' ? 0.2 : 0.35;
+    const visor = c ? c.visor : this.color;
+    this.parts.visor.emissive.setHex(visor);
+    this.parts.core.emissive.setHex(visor);
+  }
+
   constructor(id: string, name: string, index: number) {
     this.id = id;
     this.name = name;
@@ -73,6 +88,7 @@ export class RemotePlayer {
     this.alive = !!s.al;
     this.interact = !!s.it;
     if (s.lv !== undefined) this.lives = s.lv;
+    if ((s.sk ?? '') !== this.skin) this.applySkin(s.sk ?? '');
     if (s.n && s.n !== this.name) {
       this.name = s.n;
       this.group.remove(this.tag);

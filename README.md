@@ -29,7 +29,29 @@ npm run build:single   # one self-contained file: dist-single/index.html (solo o
 
 ## Co-op
 
-Choose **CO-OP** on the menu and sign in with a callsign and a 4-digit PIN. A new callsign is created with **100 coins**. Your coins live on the server, so they follow you to any device.
+Co-op needs a profile. Click **SIGN IN / CREATE PROFILE** (top right of the menu, or on the CO-OP tab) and sign up with your name, email and a password. This uses the Ferion Login Kit. Every new profile starts with **100 coins**. Coins, skins and guns live on the server, so they follow you to any device.
+
+### Profiles, the store and upgrades
+
+The **STORE** button (next to your coin balance) sells:
+
+| Tab | Items |
+| --- | --- |
+| Skins | Desert 60, Urban 60, Arctic 80, Tiger 120, Neon 150, Gold 400. Other players see your colours. |
+| Gun skins | Carbon 50, Desert 50, Arctic 80, Dragon 150, Gold 300 |
+| Starting pistols | **Viper** 120 (fast fire), **Needle** 150 (accurate, hits harder), **Magnum** 180 (huge damage, 6 rounds). Replaces the Nightjar in your loadout and on every battle respawn. |
+| Favourite gun | Free. The gun you get from a quick swap. |
+
+In a co-op match (mission or battle) press **U** for the upgrade menu, then a number key:
+
+| Key | Upgrade | Coins |
+| --- | --- | --- |
+| 1 | Swap the gun you're holding for your favourite | 1 |
+| 2 | Scope (zooms further when aiming) | 2 |
+| 3 | Silencer (quiet shots, slightly less damage) | 2 |
+| 4 | Grip (40% less recoil) | 2 |
+
+Attachments stay on that gun until you drop it. Picking up a gun in battle shows a reminder.
 
 **CREATE ROOM**, then share the 4-letter code or the invite link (`/?room=CODE`). Up to 4 players. The host picks the game mode and starts.
 
@@ -79,7 +101,11 @@ Last one standing, with a wager.
   - If a player leaves mid-match, they forfeit their stake.
   - If the host leaves, the match is cancelled and every stake is refunded.
 
-The server keeps the accounts and wagers in `data/accounts.json` (folder set by `DATA_DIR`). PINs are stored as salted scrypt hashes. Five wrong PINs lock sign-in for a minute.
+Profiles, sessions, coins and the coin ledger live in an SQLite database, `data/lastshift.db` (folder set by `DATA_DIR`; `/app/data` in Docker, which is a Coolify volume). The Login Kit back end (`server/auth/kit`) runs on Node through a small D1 shim (`server/auth/d1.ts`). The first profile created becomes the admin. The game API is `/api/game/profile`, `/api/game/buy` and `/api/game/equip`; in-match upgrades are bought over the WebSocket and checked on the server.
+
+**Wildlife:** Ember Island has lions, bears, alligators (in the river) and sharks (round the island). The Farm has a couple of lions and a bear. Animals wander until they spot someone, then charge. Lions and bears run off when badly hurt. The host runs them for everyone.
+
+**The crash site:** the middle of Ember Island is a crashed cargo plane: a burning engine, a beacon you can see from anywhere, and an open cargo bay holding the best loot, including the rocket launchers.
 
 **Coming next:**
 - Day and night, with drones and robots at night.
@@ -94,6 +120,7 @@ The server keeps the accounts and wagers in `data/accounts.json` (folder set by 
 | Left click | Fire (semi-autos: one click = one shot; automatics fire while held) |
 | Right click | Aim down sights (scope on the marksman rifle) |
 | E | Hold to repair a generator; pick up loot in battle |
+| U | Upgrade menu (co-op, costs coins), then 1–4 |
 | 3 / 4 | Knife / spear (battle) |
 | M (hold) | Battle map |
 | Space | Jump |
@@ -116,6 +143,11 @@ The server keeps the accounts and wagers in `data/accounts.json` (folder set by 
 | M-88 **Breacher** | Pump shotgun | 6 shells, 10 pellets, devastating up close |
 | AR-7 **Vanguard** | Assault rifle | 30 rounds, full-auto, holo sight |
 | LR-50 **Longshot** | Bolt-action marksman | 6 rounds, scoped, one-shot robot headshots |
+| **Thumper** | Bazooka (battle loot) | One heavy rocket, big blast (6 m), slow reload |
+| **Viper Fang** | RPG (battle loot) | Faster, flatter rocket, smaller blast (4.8 m) |
+| **Viper / Needle / Magnum** | Store pistols | Fast fire / accurate / hard-hitting |
+
+Rockets have a proximity fuse, so a near miss still goes off next to the target. The blast hurts you too.
 
 You pick your primary on the menu, and can swap it in the **Armory** between arenas. Spare ammo is unlimited. Aiming tightens your spread, zooms in and slows your movement. Moving, jumping and sustained fire widen your spread, and the crosshair shows by how much.
 
@@ -193,12 +225,15 @@ Best scores are saved separately for each difficulty in `localStorage`.
 - shared objective progress
 - extraction waiting for everyone, and the host deploying the squad to the next arena
 
+`tests/battle.mjs` covers stakes, the build phase, traps, loot, kills, spears, the radar, the payout and wild animals (syncing, charging, biting, dying). `tests/store.mjs` covers signing up through the Login Kit, buying and equipping in the store, the server refusing what you can't afford, the U upgrades and a rocket kill. All of them sign up through the real Login Kit screen (`tests/auth.mjs`).
+
 ```bash
 npx playwright install chromium   # one-time browser download for the test runner
 npm run build && npm run preview  # terminal 1
 npm test                          # terminal 2 — screenshots land in test-shots/
 npm run test:coop                 # two-browser co-op check
-npm run test:battle               # two-browser battle check (accounts, stakes, loot, kills, payout)
+npm run test:battle               # two-browser battle check (stakes, loot, kills, animals, payout)
+npm run test:store                # profiles, store, upgrades and rockets
 ```
 
 Optional environment variables: `GAME_URL`, `CHROME_PATH` and `SHOTS_DIR`. The test adds `?test=1` to the URL, which skips mouse capture and fullscreen (headless browsers can't do either) and exposes `window.__lastShift`.

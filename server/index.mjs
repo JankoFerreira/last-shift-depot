@@ -1,13 +1,13 @@
 // Last Shift server: serves the built game (dist/) and relays co-op messages over WebSocket (/ws).
 // The game itself runs in the browsers: the room's host simulates enemies, everyone else syncs to it.
 // This server manages rooms (create/join by code), relays messages, migrates the host,
-// and keeps the coin accounts (callsign + PIN) and battle wagers.
+// and keeps profiles (Ferion Login Kit), coins, the store and battle wagers (server-dist/app.mjs).
 import http from 'node:http';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { createApp } from '../server-dist/app.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = process.env.DIST_DIR || path.join(__dirname, '..', 'dist');
@@ -15,7 +15,6 @@ const PORT = Number(process.env.PORT || 80);
 const MAX_PLAYERS = 4;
 const MAX_MSG = 64 * 1024;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
-const START_COINS = 100;
 // coins for extracting from each mission arena, and for finishing the mission
 const MISSION_REWARD = [15, 25, 35, 45];
 const VICTORY_BONUS = 30;
@@ -23,40 +22,21 @@ const VICTORY_BONUS = 30;
 const SHOP_PRICES = { mine: 15, wire: 10, bear: 12, spikes: 12, wall: 8, shelter: 25, tower: 35, stash: 30 };
 const MAX_PLACED = 10;
 const BUILD_WINDOW = 45000; // 30 s build phase plus loading time
+// in-match gun upgrades (same as UPGRADES in src/game/store.ts)
+const UPGRADE_PRICES = { swap: 1, scope: 2, silencer: 2, grip: 2 };
+const MAX_UPGRADES = 40;
 
-// ---------------------------------------------------------------- accounts
-fs.mkdirSync(DATA_DIR, { recursive: true });
-const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
-/** @type {Record<string, {name:string, salt:string, hash:string, coins:number, wins:number, created:number}>} */
-let accounts = {};
-try {
-  accounts = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8'));
-} catch {
-  accounts = {};
+// ---------------------------------------------------------------- profiles and coins (SQLite)
+const game = createApp(DATA_DIR);
+function accountMsg(id) {
+  const p = game.profile(id);
+  return p ? { t: 'account', name: p.name, coins: p.coins, wins: p.wins, profile: p } : { t: 'account', name: '', coins: 0, wins: 0 };
 }
-let saveTimer = null;
-function saveAccounts() {
-  if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    const tmp = ACCOUNTS_FILE + '.tmp';
-    fs.writeFile(tmp, JSON.stringify(accounts), (err) => {
-      if (err) return console.error('save failed', err);
-      fs.rename(tmp, ACCOUNTS_FILE, (e) => e && console.error('rename failed', e));
-    });
-  }, 300);
-}
-const hashPin = (pin, salt) => crypto.scryptSync(pin, salt, 32).toString('hex');
-const keyOf = (name) => name.trim().toLowerCase();
-function accountMsg(key) {
-  const a = accounts[key];
-  return { t: 'account', name: a.name, coins: a.coins, wins: a.wins };
-}
-function addCoins(key, n) {
-  const a = accounts[key];
-  if (!a) return;
-  a.coins = Math.max(0, Math.round(a.coins + n));
-  saveAccounts();
+const coinsOf = (id) => game.profile(id)?.coins ?? 0;
+const nameOf = (id) => game.profile(id)?.name ?? 'Player';
+function addCoins(id, n, reason = 'game') {
+  if (!id) return false;
+  return game.addCoins(id, n, reason);
 }
 
 const TYPES = {
@@ -73,7 +53,12 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://x');
   if (url.pathname === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size, accounts: Object.keys(accounts).length }));
+    const n = game.db.prepare('SELECT COUNT(*) AS n FROM auth_users').getSync()?.n ?? 0;
+    res.end(JSON.stringify({ ok: true, rooms: rooms.size, accounts: n }));
+    return;
+  }
+  if (url.pathname.startsWith('/api/')) {
+    game.listener(req, res);
     return;
   }
   let p = decodeURIComponent(url.pathname);
@@ -115,7 +100,7 @@ function send(ws, msg) {
 }
 
 function roster(room) {
-  return [...room.players.values()].map((p) => ({ id: p.id, name: p.name, coins: accounts[p.account]?.coins ?? 0, stake: p.stake || 0 }));
+  return [...room.players.values()].map((p) => ({ id: p.id, name: p.name, coins: coinsOf(p.account), stake: p.stake || 0, skin: p.skin || '' }));
 }
 
 function roomInfo(room) {
@@ -123,14 +108,14 @@ function roomInfo(room) {
 }
 
 function pushAccount(client) {
-  if (client.account && accounts[client.account]) send(client.ws, accountMsg(client.account));
+  if (client.account) send(client.ws, accountMsg(client.account));
 }
 
 /** Give every stake back (match cancelled). */
 function refund(room) {
   const m = room.match;
   if (!m || !m.active) return;
-  for (const [key, amt] of m.stakes) addCoins(key, amt);
+  for (const [key, amt] of m.stakes) addCoins(key, amt, 'refund');
   m.active = false;
   for (const p of room.players.values()) pushAccount(p);
 }
@@ -165,8 +150,16 @@ function leave(client) {
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_MSG });
 
-wss.on('connection', (ws) => {
-  const client = { id: String(nextId++), ws, name: 'Player', room: null, alive: true, msgs: 0, window: Date.now(), account: null, stake: 0, fails: 0, lockUntil: 0 };
+wss.on('connection', (ws, req) => {
+  const client = { id: String(nextId++), ws, name: 'Player', room: null, alive: true, msgs: 0, window: Date.now(), account: null, stake: 0, skin: '', upgrades: 0 };
+  // signed in? the profile session cookie comes with the WebSocket upgrade
+  const authed = game.userFromCookie(req.headers.cookie).then((p) => {
+    if (!p) return send(ws, { t: 'account', name: '', coins: 0, wins: 0, anon: true });
+    client.account = p.id;
+    client.name = p.name.replace(/[^\w \-.]/g, '').slice(0, 16) || 'Player';
+    client.skin = p.equipped.skin;
+    send(ws, accountMsg(p.id));
+  });
   ws.on('pong', () => (client.alive = true));
   ws.on('message', (raw) => {
     // basic flood protection: 120 messages per second
@@ -185,31 +178,22 @@ wss.on('connection', (ws) => {
     if (!m || typeof m.t !== 'string') return;
     const name = typeof m.name === 'string' ? m.name.replace(/[^\w \-.]/g, '').slice(0, 16) || 'Player' : client.name;
 
-    if (m.t === 'login') {
-      if (now < client.lockUntil) return send(ws, { t: 'error', error: 'Too many wrong PINs. Wait a minute and try again.' });
-      const pin = String(m.pin || '');
-      if (!/^\d{4}$/.test(pin)) return send(ws, { t: 'error', error: 'PIN must be 4 digits' });
-      if (name.trim().length < 2) return send(ws, { t: 'error', error: 'Callsign needs at least 2 characters' });
-      const key = keyOf(name);
-      let a = accounts[key];
-      if (!a) {
-        const salt = crypto.randomBytes(12).toString('hex');
-        a = accounts[key] = { name: name.trim(), salt, hash: hashPin(pin, salt), coins: START_COINS, wins: 0, created: now };
-        saveAccounts();
-      } else if (!crypto.timingSafeEqual(Buffer.from(hashPin(pin, a.salt), 'hex'), Buffer.from(a.hash, 'hex'))) {
-        if (++client.fails >= 5) {
-          client.fails = 0;
-          client.lockUntil = now + 60000;
+    if (m.t === 'whoami') {
+      // the profile changed (store, equip, rename): reload it
+      authed.then(() => {
+        if (!client.account) return send(ws, { t: 'account', name: '', coins: 0, wins: 0, anon: true });
+        const p = game.profile(client.account);
+        if (p) {
+          client.skin = p.equipped.skin;
+          client.name = p.name.replace(/[^\w \-.]/g, '').slice(0, 16) || 'Player';
         }
-        return send(ws, { t: 'error', error: 'Wrong PIN for that callsign' });
-      }
-      client.fails = 0;
-      client.account = key;
-      client.name = a.name;
-      send(ws, { ...accountMsg(key), t: 'account', login: true });
+        send(ws, accountMsg(client.account));
+        const room = client.room && rooms.get(client.room);
+        if (room) broadcast(room, roomInfo(room));
+      });
       return;
     }
-    if ((m.t === 'create' || m.t === 'join') && !client.account) return send(ws, { t: 'error', error: 'Sign in with your callsign and PIN first' });
+    if ((m.t === 'create' || m.t === 'join') && !client.account) return send(ws, { t: 'error', error: 'Sign in to your profile first' });
     if (m.t === 'create') {
       leave(client);
       const code = makeCode();
@@ -226,7 +210,7 @@ wss.on('connection', (ws) => {
       if (!room) return send(ws, { t: 'error', error: 'Room not found' });
       if (room.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', error: 'Room is full' });
       if (room.mode === 'battle' && room.started) return send(ws, { t: 'error', error: 'A battle is in progress in that room. Try again when it ends.' });
-      if ([...room.players.values()].some((p) => p.account === client.account)) return send(ws, { t: 'error', error: 'That callsign is already in this room' });
+      if ([...room.players.values()].some((p) => p.account === client.account)) return send(ws, { t: 'error', error: 'You are already in this room on another tab' });
       leave(client);
       room.players.set(client.id, client);
       client.room = code;
@@ -249,7 +233,7 @@ wss.on('connection', (ws) => {
     }
     if (m.t === 'stake') {
       if (room.started) return;
-      const coins = accounts[client.account]?.coins ?? 0;
+      const coins = coinsOf(client.account);
       client.stake = Math.max(0, Math.min(coins, Math.floor(Number(m.amount) || 0)));
       broadcast(room, roomInfo(room));
       return;
@@ -261,15 +245,14 @@ wss.on('connection', (ws) => {
         room.startedAt = now;
         room.lastReward = now;
         room.rewarded = new Set();
+        for (const p of room.players.values()) p.upgrades = 0;
         if (room.mode === 'battle') {
           // escrow the stakes
           const stakes = new Map();
           let pot = 0;
           for (const p of room.players.values()) {
-            const a = accounts[p.account];
-            const amt = Math.max(0, Math.min(p.stake || 0, a?.coins ?? 0));
-            if (amt > 0) {
-              addCoins(p.account, -amt);
+            const amt = Math.max(0, Math.min(p.stake || 0, coinsOf(p.account)));
+            if (amt > 0 && addCoins(p.account, -amt, 'stake')) {
               stakes.set(p.account, (stakes.get(p.account) || 0) + amt);
               pot += amt;
             }
@@ -289,13 +272,23 @@ wss.on('connection', (ws) => {
       // battle shop: only during the build phase, only what you can afford
       const match = room.match;
       const reply = (ok, error) => send(ws, { t: 'bought', rid: m.rid, ok, error, item: m.item });
+      if (typeof m.item === 'string' && m.item.startsWith('up:')) {
+        // in-match gun upgrade, missions or battles
+        const price = UPGRADE_PRICES[m.item.slice(3)];
+        if (!price || !room.started) return reply(false, 'Upgrades work during a match');
+        if (client.upgrades >= MAX_UPGRADES) return reply(false, 'That’s enough upgrades for one match');
+        if (!addCoins(client.account, -price, m.item)) return reply(false, 'Not enough coins');
+        client.upgrades++;
+        reply(true);
+        pushAccount(client);
+        return;
+      }
       const price = SHOP_PRICES[m.item];
       if (room.mode !== 'battle' || !match?.active || !price) return reply(false, 'The shop is closed');
       if (now > match.buildUntil) return reply(false, 'Build time is over');
       const n = match.bought.get(client.id) || 0;
       if (n >= MAX_PLACED) return reply(false, `You can place ${MAX_PLACED} things`);
-      if ((accounts[client.account]?.coins ?? 0) < price) return reply(false, 'Not enough coins');
-      addCoins(client.account, -price);
+      if (!addCoins(client.account, -price, `shop:${m.item}`)) return reply(false, 'Not enough coins');
       match.bought.set(client.id, n + 1);
       reply(true);
       pushAccount(client);
@@ -309,7 +302,7 @@ wss.on('connection', (ws) => {
       const n = match.bought.get(client.id) || 0;
       if (n <= 0) return;
       match.bought.set(client.id, n - 1);
-      addCoins(client.account, price);
+      addCoins(client.account, price, 'unbuy');
       pushAccount(client);
       return;
     }
@@ -317,11 +310,11 @@ wss.on('connection', (ws) => {
       const match = room.match;
       if (!isHost || room.mode !== 'battle' || !match?.active) return;
       const key = match.players.get(String(m.id));
-      if (!key || !accounts[key]) return;
-      addCoins(key, match.pot);
-      accounts[key].wins = (accounts[key].wins || 0) + 1;
+      if (!key) return;
+      addCoins(key, match.pot, 'pot');
+      game.addWin(key);
       match.active = false;
-      broadcast(room, { t: 'paid', id: String(m.id), name: accounts[key].name, pot: match.pot });
+      broadcast(room, { t: 'paid', id: String(m.id), name: nameOf(key), pot: match.pot });
       for (const p of room.players.values()) pushAccount(p);
       return;
     }
@@ -334,7 +327,7 @@ wss.on('connection', (ws) => {
       room.rewarded.add(arena);
       room.lastReward = now;
       const amount = MISSION_REWARD[arena] + (victory && arena === MISSION_REWARD.length - 1 ? VICTORY_BONUS : 0);
-      for (const p of room.players.values()) addCoins(p.account, amount);
+      for (const p of room.players.values()) addCoins(p.account, amount, 'mission');
       broadcast(room, { t: 'reward', amount, arena });
       for (const p of room.players.values()) pushAccount(p);
       return;

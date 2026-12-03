@@ -76,7 +76,7 @@ export class Placeables {
     // all four corners on dry, fairly level ground
     const ys = [this.ground(x - hx, z - hz), this.ground(x + hx, z - hz), this.ground(x - hx, z + hz), this.ground(x + hx, z + hz), this.ground(x, z)];
     if (Math.min(...ys) < 0.3 && this.world.def.terrain) return 'Not in the water';
-    if (Math.max(...ys) - Math.min(...ys) > (def.kind === 'build' ? 2.2 : 1.2)) return 'Ground is too steep here';
+    if (Math.max(...ys) - Math.min(...ys) > (def.kind === 'build' ? 1.5 : 1.2)) return 'Ground is too steep here';
     // not on top of other things you placed, or inside buildings and rocks
     for (const p of this.list) {
       if (!p.alive) continue;
@@ -235,6 +235,21 @@ export class Placeables {
           add([mn[0], base + 1.6, mn[2]], mx, m.wood);
         } else add(mn, mx, m.wood);
       };
+      // steps up to the door when the floor sits above the ground outside
+      {
+        const out: [number, number] = door === 0 ? [p.x, z1 + 0.6] : door === 1 ? [x1 + 0.6, p.z] : door === 2 ? [p.x, z0 - 0.6] : [x0 - 0.6, p.z];
+        const rise = base - this.ground(out[0], out[1]);
+        const n = Math.ceil(rise / 0.3);
+        for (let k = 0; k < n && rise > 0.25; k++) {
+          const top = base - k * 0.3;
+          const off = 0.15 + k * 0.4;
+          const lo = this.ground(out[0], out[1]) - 0.3;
+          if (door === 0) add([p.x - 0.6, lo, z1 + off - 0.2], [p.x + 0.6, top, z1 + off + 0.2], m.wood);
+          else if (door === 1) add([x1 + off - 0.2, lo, p.z - 0.6], [x1 + off + 0.2, top, p.z + 0.6], m.wood);
+          else if (door === 2) add([p.x - 0.6, lo, z0 - off - 0.2], [p.x + 0.6, top, z0 - off + 0.2], m.wood);
+          else add([x0 - off - 0.2, lo, p.z - 0.6], [x0 - off + 0.2, top, p.z + 0.6], m.wood);
+        }
+      }
       side(0, [x0, base, z1 - t], [x1, base + H, z1], true); // +z
       side(1, [x1 - t, base, z0], [x1, base + H, z1], false); // +x
       side(2, [x0, base, z0], [x1, base + H, z0 + t], true); // -z

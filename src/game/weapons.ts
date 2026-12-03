@@ -2,10 +2,14 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { noiseTexture } from './textures';
 
-export type WeaponId = 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'marksman' | 'knife' | 'spear';
-export const GUNS: WeaponId[] = ['pistol', 'smg', 'shotgun', 'rifle', 'marksman'];
-export type FireMode = 'semi' | 'auto' | 'pump' | 'bolt' | 'melee' | 'throw';
-export type ShotSound = 'shotPistol' | 'shotSmg' | 'shotShotgun' | 'shotRifle' | 'shotMarksman' | 'swing';
+export type WeaponId = 'pistol' | 'viper' | 'needle' | 'magnum' | 'smg' | 'shotgun' | 'rifle' | 'marksman' | 'bazooka' | 'rpg' | 'knife' | 'spear';
+/** Guns that use bullets or rockets (not knife or spear). */
+export const GUNS: WeaponId[] = ['pistol', 'viper', 'needle', 'magnum', 'smg', 'shotgun', 'rifle', 'marksman', 'bazooka', 'rpg'];
+/** Sidearms: one is always carried. */
+export const PISTOLS: WeaponId[] = ['pistol', 'viper', 'needle', 'magnum'];
+export const ROCKETS: WeaponId[] = ['bazooka', 'rpg'];
+export type FireMode = 'semi' | 'auto' | 'pump' | 'bolt' | 'melee' | 'throw' | 'rocket';
+export type ShotSound = 'shotPistol' | 'shotSmg' | 'shotShotgun' | 'shotRifle' | 'shotMarksman' | 'swing' | 'rocket';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -74,6 +78,105 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     muzzle: [0, 0.024, -0.14],
     flashScale: 1,
     stats: { damage: 4, rate: 4, range: 6, control: 8 },
+  },
+  viper: {
+    id: 'viper',
+    name: 'Viper',
+    model: 'P-9',
+    role: 'Fast sidearm',
+    blurb: 'Fires twice as fast with a lighter punch.',
+    mode: 'semi',
+    magSize: 15,
+    rpm: 1000,
+    damage: 26,
+    pellets: 1,
+    hipSpread: 0.006,
+    adsSpread: 0.001,
+    moveSpread: 0.012,
+    bloom: 0.009,
+    range: 150,
+    reloadTime: 1.3,
+    adsFov: 60,
+    adsMoveMul: 0.8,
+    scope: false,
+    recoilPitch: 0.9,
+    recoilYaw: 0.25,
+    kickZ: 1.6,
+    kickRot: 13,
+    sound: 'shotPistol',
+    sightY: 0.044,
+    adsZ: -0.34,
+    vmScale: 0.85,
+    hip: [0.13, -0.125, -0.4],
+    muzzle: [0, 0.024, -0.14],
+    flashScale: 1,
+    stats: { damage: 3, rate: 8, range: 5, control: 7 },
+  },
+  needle: {
+    id: 'needle',
+    name: 'Needle',
+    model: 'M-4',
+    role: 'Precision sidearm',
+    blurb: 'Pinpoint accurate, long reach, harder hits.',
+    mode: 'semi',
+    magSize: 10,
+    rpm: 420,
+    damage: 42,
+    pellets: 1,
+    hipSpread: 0.002,
+    adsSpread: 0.0003,
+    moveSpread: 0.007,
+    bloom: 0.003,
+    range: 220,
+    reloadTime: 1.3,
+    adsFov: 50,
+    adsMoveMul: 0.8,
+    scope: false,
+    recoilPitch: 1.25,
+    recoilYaw: 0.25,
+    kickZ: 1.6,
+    kickRot: 13,
+    sound: 'shotPistol',
+    sightY: 0.044,
+    adsZ: -0.34,
+    vmScale: 0.85,
+    hip: [0.13, -0.125, -0.4],
+    muzzle: [0, 0.024, -0.14],
+    flashScale: 1,
+    stats: { damage: 5, rate: 3, range: 9, control: 9 },
+  },
+  magnum: {
+    id: 'magnum',
+    name: 'Ironclad',
+    model: '.50',
+    role: 'Hand cannon',
+    blurb: '60 damage a shot. Slow, loud and brutal.',
+    mode: 'semi',
+    magSize: 6,
+    rpm: 170,
+    damage: 60,
+    pellets: 1,
+    hipSpread: 0.008,
+    adsSpread: 0.001,
+    moveSpread: 0.012,
+    bloom: 0.02,
+    range: 150,
+    reloadTime: 1.8,
+    adsFov: 60,
+    adsMoveMul: 0.8,
+    scope: false,
+    recoilPitch: 3.2,
+    recoilYaw: 0.6,
+    kickZ: 2.6,
+    kickRot: 24,
+    sound: 'shotPistol',
+    sightY: 0.044,
+    adsZ: -0.34,
+    vmScale: 0.85,
+    hip: [0.13, -0.125, -0.4],
+    muzzle: [0, 0.024, -0.14],
+    flashScale: 1.6,
+    stats: { damage: 8, rate: 2, range: 7, control: 4 },
   },
   smg: {
     id: 'smg',
@@ -207,6 +310,72 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     flashScale: 1.6,
     stats: { damage: 10, rate: 1, range: 10, control: 5 },
   },
+  bazooka: {
+    id: 'bazooka',
+    name: 'Thumper',
+    model: 'M9 Bazooka',
+    role: 'Rocket launcher',
+    blurb: 'A slow heavy rocket that drops a little. Huge blast.',
+    mode: 'rocket',
+    magSize: 1,
+    rpm: 40,
+    damage: 260,
+    pellets: 1,
+    hipSpread: 0.012,
+    adsSpread: 0.002,
+    moveSpread: 0.02,
+    bloom: 0,
+    range: 300,
+    reloadTime: 2.6,
+    adsFov: 58,
+    adsMoveMul: 0.6,
+    scope: false,
+    recoilPitch: 4,
+    recoilYaw: 0.4,
+    kickZ: 3,
+    kickRot: 10,
+    sound: 'rocket',
+    sightY: 0.11,
+    adsZ: -0.32,
+    vmScale: 0.42,
+    hip: [0.16, -0.1, -0.42],
+    muzzle: [0, 0.04, -1.1],
+    flashScale: 2,
+    stats: { damage: 10, rate: 1, range: 7, control: 3 },
+  },
+  rpg: {
+    id: 'rpg',
+    name: 'Viper Fang',
+    model: 'RPG-7',
+    role: 'Rocket launcher',
+    blurb: 'Fast straight rocket with a smoke trail. Faster reload.',
+    mode: 'rocket',
+    magSize: 1,
+    rpm: 50,
+    damage: 220,
+    pellets: 1,
+    hipSpread: 0.01,
+    adsSpread: 0.0015,
+    moveSpread: 0.02,
+    bloom: 0,
+    range: 300,
+    reloadTime: 2.0,
+    adsFov: 56,
+    adsMoveMul: 0.65,
+    scope: false,
+    recoilPitch: 3.4,
+    recoilYaw: 0.4,
+    kickZ: 2.6,
+    kickRot: 9,
+    sound: 'rocket',
+    sightY: 0.1,
+    adsZ: -0.3,
+    vmScale: 0.42,
+    hip: [0.16, -0.1, -0.42],
+    muzzle: [0, 0.04, -1.0],
+    flashScale: 2,
+    stats: { damage: 9, rate: 2, range: 8, control: 4 },
+  },
   knife: {
     id: 'knife',
     name: 'Ridgeback',
@@ -275,7 +444,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
 };
 
-export const PRIMARIES: WeaponId[] = ['smg', 'shotgun', 'rifle', 'marksman'];
+export const PRIMARIES: WeaponId[] = ['smg', 'shotgun', 'rifle', 'marksman', 'bazooka', 'rpg'];
 
 // ---------------------------------------------------------------- models
 
@@ -320,7 +489,7 @@ function grainMap() {
 function mats(accent: number, frame = 0x2a2c30, metal = 0x50565e): Mats & { accent: THREE.MeshStandardMaterial; frame: THREE.MeshStandardMaterial } {
   const w = wearMap();
   const g = grainMap();
-  return {
+  const out = {
     steel: new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 1, roughness: 0.32, roughnessMap: w }),
     dark: new THREE.MeshStandardMaterial({ color: metal, metalness: 0.8, roughness: 0.42, roughnessMap: w }),
     polymer: new THREE.MeshStandardMaterial({ color: frame, metalness: 0.1, roughness: 0.75, roughnessMap: g, bumpMap: g, bumpScale: 0.6 }),
@@ -330,6 +499,9 @@ function mats(accent: number, frame = 0x2a2c30, metal = 0x50565e): Mats & { acce
     accent: new THREE.MeshStandardMaterial({ color: 0x111111, emissive: accent, emissiveIntensity: 2.2, roughness: 0.4 }),
     bright: new THREE.MeshStandardMaterial({ color: 0xc9ccd1, metalness: 0.9, roughness: 0.25, roughnessMap: w }),
   };
+  // tag each material so gun skins can recolour the right parts
+  for (const [role, mat] of Object.entries(out)) mat.userData.role = role;
+  return out;
 }
 
 const boxCache = new Map<string, THREE.BufferGeometry>();
@@ -647,7 +819,107 @@ export function buildSpearProp(): THREE.Group {
   return g;
 }
 
+/** Pistol variants: the same frame with a different finish and barrel. */
+function pistolVariant(id: WeaponId, frame: number, accent: number, extra: (g: THREE.Group, m: ReturnType<typeof mats>) => void): WeaponModel {
+  const base = buildPistol();
+  const m = mats(accent, frame, 0x4a5058);
+  base.group.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
+    if (!mat?.userData?.role) return;
+    const role = mat.userData.role as keyof typeof m;
+    if (m[role]) mesh.material = m[role];
+  });
+  extra(base.group, m);
+  base.flashAnchor.position.set(...WEAPONS[id].muzzle);
+  return base;
+}
+
+export const buildViper = () =>
+  pistolVariant('viper', 0x2c3a2c, 0x5dff7a, (g, m) => {
+    // compensator with ports
+    B(0.03, 0.03, 0.04, m.dark, 0, 0.022, -0.135, g);
+    for (let i = 0; i < 3; i++) B(0.031, 0.006, 0.006, m.accent, 0, 0.034, -0.125 - i * 0.012, g);
+  });
+export const buildNeedle = () =>
+  pistolVariant('needle', 0xd8dade, 0x5fd0ff, (g, m) => {
+    // long barrel and a mini red dot
+    C(0.007, 0.09, m.steel, 0, 0.024, -0.17, g);
+    B(0.018, 0.02, 0.03, m.dark, 0, 0.056, -0.03, g);
+    B(0.012, 0.012, 0.002, new THREE.MeshBasicMaterial({ color: 0xff3030, transparent: true, opacity: 0.6 }), 0, 0.058, -0.045, g);
+  });
+export const buildMagnum = () =>
+  pistolVariant('magnum', 0x5a5f66, 0xff6a2a, (g, m) => {
+    // heavy barrel and cylinder
+    B(0.034, 0.04, 0.12, m.bright, 0, 0.024, -0.13, g);
+    C(0.02, 0.05, m.steel, 0, 0.012, 0.01, g);
+    B(0.036, 0.012, 0.13, m.accent, 0, 0.046, -0.12, g);
+  });
+
+function launcher(id: WeaponId, tubeColor: number, accent: number, rpg: boolean): WeaponModel {
+  const m = mats(accent, tubeColor, 0x3a3f46);
+  const g = new THREE.Group();
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.1, 18, 1, true), m.frame);
+  tube.rotation.x = Math.PI / 2;
+  tube.position.set(0, 0.04, -0.4);
+  tube.castShadow = true;
+  g.add(tube);
+  const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 18, 1, true), new THREE.MeshStandardMaterial({ color: 0x111111, side: THREE.BackSide }));
+  inner.rotation.x = Math.PI / 2;
+  inner.position.copy(tube.position);
+  g.add(inner);
+  for (const z of [-0.92, 0.12]) C(0.052, 0.05, m.dark, 0, 0.04, z, g);
+  B(0.03, 0.05, 0.06, m.dark, 0, 0.1, -0.2, g); // sight
+  B(0.006, 0.02, 0.004, m.accent, 0, 0.135, -0.2, g);
+  const grip = rightHand(m, g, -0.02, 0.0, 0.05);
+  B(0.03, 0.09, 0.04, m.polymer, 0, -0.045, 0, grip);
+  B(0.03, 0.08, 0.04, m.polymer, 0, -0.03, -0.3, g); // front grip
+  B(0.092, 0.012, 0.3, m.accent, 0, 0.04, -0.55, g);
+  // the rocket sitting in the front of the tube
+  const rocket = new THREE.Group();
+  g.add(rocket);
+  if (rpg) {
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 14), new THREE.MeshStandardMaterial({ color: 0x4d5530, roughness: 0.7 }));
+    head.rotation.x = -Math.PI / 2;
+    head.position.set(0, 0.04, -1.07);
+    rocket.add(head);
+    C(0.06, 0.08, m.dark, 0, 0.04, -0.96, rocket);
+  } else {
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 8), m.dark);
+    head.position.set(0, 0.04, -0.95);
+    rocket.add(head);
+  }
+  return { group: g, action: rocket, mag: rocket, flashAnchor: flash(g, WEAPONS[id].muzzle) };
+}
+export const buildBazooka = () => launcher('bazooka', 0x3f4a2f, 0xffb21a, false);
+export const buildRpg = () => launcher('rpg', 0x5a4632, 0xff4a2a, true);
+
+/** A rocket in flight. */
+export function buildRocketProp(): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 10), new THREE.MeshStandardMaterial({ color: 0x4a5230, roughness: 0.6 }));
+  body.rotation.x = Math.PI / 2;
+  g.add(body);
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 10), new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.6 }));
+  head.rotation.x = -Math.PI / 2;
+  head.position.z = -0.34;
+  g.add(head);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.35, 8), new THREE.MeshBasicMaterial({ color: 0xffa040 }));
+  flame.rotation.x = Math.PI / 2;
+  flame.position.z = 0.42;
+  g.add(flame);
+  const light = new THREE.PointLight(0xff9040, 12, 8, 2);
+  light.position.z = 0.5;
+  g.add(light);
+  return g;
+}
+
 export const MODEL_BUILDERS: Record<WeaponId, () => WeaponModel> = {
+  viper: buildViper,
+  needle: buildNeedle,
+  magnum: buildMagnum,
+  bazooka: buildBazooka,
+  rpg: buildRpg,
   knife: buildKnife,
   spear: buildSpear,
   pistol: buildPistol,

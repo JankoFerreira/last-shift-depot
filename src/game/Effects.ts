@@ -219,6 +219,11 @@ export class Effects {
     }
   }
 
+  /** A small grey puff for rocket trails. */
+  smokePuff(point: THREE.Vector3) {
+    this.smoke.emit(point, new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.3, (Math.random() - 0.5) * 0.4), 0.9, 0.5, 0xbfc3c8, -0.2, 1.5);
+  }
+
   trail(point: THREE.Vector3, color: number, size = 0.18) {
     this.sparks.emit(point, new THREE.Vector3(0, 0, 0), 0.25, size, color, 0, 0);
   }
