@@ -11,7 +11,8 @@
     "start": "node server/index.mjs",
     "preview": "PORT=4173 node server/index.mjs",
     "test": "node tests/playtest.mjs",
-    "test:coop": "node tests/coop.mjs"
+    "test:coop": "node tests/coop.mjs",
+    "test:battle": "node tests/battle.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

@@ -27,21 +27,28 @@ async function open(qs) {
   return page;
 }
 const st = (page, fn, arg) => page.evaluate(fn, arg);
+const tag = Math.random().toString(36).slice(2, 6);
+async function signIn(page, name) {
+  await page.fill('[data-testid=name]', name + tag);
+  await page.fill('[data-testid=pin]', '2468');
+  await page.click('[data-testid=sign-in]');
+  await page.waitForSelector('[data-testid=coins]');
+}
 const until = (page, fn, arg, timeout = 60000) => page.waitForFunction(fn, arg, { polling: 100, timeout });
 
 try {
   // ---------------------------------------------------------------- lobby
   const A = await open('');
   await A.click('[data-testid=mode-coop]');
-  await A.fill('[data-testid=name]', 'Alpha');
+  await signIn(A, 'Alpha');
   await A.click('[data-testid=create-room]');
   await A.waitForSelector('[data-testid=room]');
   const code = (await A.locator('[data-testid=room]').innerText()).trim();
   check('Host creates a room and gets a 4-letter code', /^[A-Z]{4}$/.test(code), code);
 
   const B = await open(`&room=${code}`);
+  await signIn(B, 'Bravo');
   check('Invite link pre-fills the room code', (await B.inputValue('[data-testid=room-code]')) === code);
-  await B.fill('[data-testid=name]', 'Bravo');
   await B.click('[data-testid=join-room]');
   await until(A, () => document.querySelector('[data-testid=roster]')?.getAttribute('data-count') === '2');
   await until(B, () => document.querySelector('[data-testid=roster]')?.getAttribute('data-count') === '2');
@@ -49,6 +56,7 @@ try {
   check('Only the host gets the Start button', (await A.locator('[data-testid=host-start]').count()) === 1 && (await B.locator('[data-testid=host-start]').count()) === 0);
   const bad = await open('');
   await bad.click('[data-testid=mode-coop]');
+  await signIn(bad, 'Charlie');
   await bad.fill('[data-testid=room-code]', 'ZZZZ');
   await bad.click('[data-testid=join-room]');
   await bad.waitForSelector('.neterr', { timeout: 10000 });

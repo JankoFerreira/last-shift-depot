@@ -3,7 +3,17 @@
 export interface Peer {
   id: string;
   name: string;
+  coins?: number;
+  stake?: number;
 }
+
+export interface Account {
+  name: string;
+  coins: number;
+  wins: number;
+}
+
+export type RoomMode = 'mission' | 'battle';
 
 export type NetMsg = { t: string; [k: string]: unknown };
 
@@ -15,6 +25,13 @@ export class Net {
   players: Peer[] = [];
   connected = false;
   error = '';
+  account: Account | null = null;
+  mode: RoomMode = 'mission';
+  field = 'ember';
+  pot = 0;
+  roomStarted = false;
+  private creds: { name: string; pin: string } | null = null;
+  onAccount: () => void = () => {};
   onMessage: (from: string, d: NetMsg) => void = () => {};
   onRoster: () => void = () => {};
   onClose: () => void = () => {};
@@ -59,6 +76,8 @@ export class Net {
       ws.onclose = () => {
         this.connected = false;
         this.code = '';
+        this.ws = null;
+        this.account = null;
         this.onClose();
       };
       ws.onmessage = (ev) => {
@@ -90,6 +109,26 @@ export class Net {
             this.error = m.error as string;
             this.settle?.(this.error);
             this.onRoster();
+            break;
+          case 'account':
+            this.account = { name: m.name as string, coins: m.coins as number, wins: (m.wins as number) || 0 };
+            if (m.login) this.settle?.(null);
+            this.onAccount();
+            break;
+          case 'room':
+            this.mode = m.mode as RoomMode;
+            this.field = m.field as string;
+            this.hostId = m.hostId as string;
+            this.players = m.players as Peer[];
+            this.pot = (m.pot as number) || 0;
+            this.roomStarted = !!m.started;
+            this.onRoster();
+            this.onMessage('server', m);
+            break;
+          case 'aborted':
+          case 'paid':
+          case 'reward':
+            this.onMessage('server', m);
             break;
           case 'relay':
             this.onMessage(m.from as string, m.d as NetMsg);
@@ -124,14 +163,39 @@ export class Net {
     });
   }
 
-  async create(name: string) {
+  /** Sign in (or create the account on first use). */
+  async login(name: string, pin: string) {
     await this.connect();
+    await this.request({ t: 'login', name, pin });
+    this.creds = { name, pin };
+  }
+
+  private async ensureLogin() {
+    await this.connect();
+    if (!this.account && this.creds) await this.request({ t: 'login', ...this.creds });
+  }
+
+  async create(name: string) {
+    await this.ensureLogin();
     await this.request({ t: 'create', name });
   }
 
   async join(code: string, name: string) {
-    await this.connect();
+    await this.ensureLogin();
     await this.request({ t: 'join', code, name });
+  }
+
+  setMode(mode: RoomMode, field: string) {
+    this.raw({ t: 'setmode', mode, field });
+  }
+  stake(amount: number) {
+    this.raw({ t: 'stake', amount });
+  }
+  declareWinner(id: string) {
+    this.raw({ t: 'winner', id });
+  }
+  reward(arena: number, victory = false) {
+    this.raw({ t: 'reward', arena, victory });
   }
 
   leave() {

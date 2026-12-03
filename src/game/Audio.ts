@@ -4,6 +4,10 @@ import * as THREE from 'three';
 // no downloads). A short generated impulse response gives the depot some space.
 
 type BufName =
+  | 'swing'
+  | 'stab'
+  | 'splash'
+  | 'coin'
   | 'shotPistol'
   | 'shotSmg'
   | 'shotShotgun'
@@ -230,6 +234,15 @@ export class AudioEngine {
       this.make('charge', 0.8, (t) => f(rnd()) * Math.sin(Math.PI * Math.min(1, t / 0.8)) * 1.5 + Math.sin(TAU * (120 + t * 60) * t) * 0.3 * (1 - t));
     }
     this.make('clang', 0.9, metal([310, 523, 870, 1430], 6, 0.5));
+    {
+      const f = lp(0.25);
+      this.make('swing', 0.28, (t) => f(rnd()) * Math.sin(Math.PI * Math.min(1, t / 0.28)) * 1.4);
+      const g = lp(0.1);
+      this.make('stab', 0.22, (t) => g(rnd()) * Math.exp(-t * 30) * 2 + Math.sin(TAU * 140 * t) * Math.exp(-t * 25));
+      const w = lp(0.06);
+      this.make('splash', 0.6, (t) => w(rnd()) * Math.exp(-t * 6) * (1 + Math.sin(TAU * 7 * t) * 0.4));
+    }
+    this.make('coin', 0.5, (t) => Math.sin(TAU * 1975 * t) * Math.exp(-t * 9) * 0.6 + (t > 0.09 ? Math.sin(TAU * 2637 * t) * Math.exp(-(t - 0.09) * 8) * 0.6 : 0));
     {
       const f = lp(0.08);
       this.make('step', 0.12, (t) => f(rnd()) * Math.exp(-t * 45) * 1.5 + rnd() * 0.15 * Math.exp(-t * 80));

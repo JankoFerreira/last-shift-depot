@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { muzzleTexture } from './textures';
-import { MODEL_BUILDERS, WEAPONS, WeaponDef, WeaponId, WeaponModel } from './weapons';
+import { GUNS, MODEL_BUILDERS, WEAPONS, WeaponDef, WeaponId, WeaponModel } from './weapons';
 
 export type FireResult = 'fired' | 'empty' | 'busy' | 'none';
 
@@ -41,7 +41,11 @@ export class Viewmodel {
   camera: THREE.PerspectiveCamera;
   slots: WeaponId[] = ['rifle', 'pistol'];
   slot = 0;
-  ammo: Record<WeaponId, number> = { pistol: 12, smg: 32, shotgun: 6, rifle: 30, marksman: 6 };
+  ammo: Record<WeaponId, number> = { pistol: 12, smg: 32, shotgun: 6, rifle: 30, marksman: 6, knife: 1, spear: 0 };
+  /** Spare rounds per gun. Only used when `infinite` is off (battle mode). */
+  reserve: Record<WeaponId, number> = { pistol: 0, smg: 0, shotgun: 0, rifle: 0, marksman: 0, knife: 0, spear: 0 };
+  infinite = true;
+  private swingT = 0;
   reloading = false;
   reloadT = 0;
   adsT = 0; // 0 hip .. 1 aimed
@@ -123,6 +127,12 @@ export class Viewmodel {
   get busy() {
     return this.reloading || this.lowerT > 0 || this.equipT > 0.15 || this.throwT > 0;
   }
+  get isGun() {
+    return GUNS.includes(this.id);
+  }
+  get currentReserve() {
+    return this.infinite ? Infinity : this.reserve[this.id];
+  }
 
   setAspect(a: number) {
     this.camera.aspect = a;
@@ -141,10 +151,69 @@ export class Viewmodel {
   }
 
   setLoadout(primary: WeaponId) {
+    this.infinite = true;
     this.slots = [primary, 'pistol'];
     for (const id of Object.keys(this.ammo) as WeaponId[]) this.ammo[id] = WEAPONS[id].magSize;
     this.slot = 0;
     this.reset();
+  }
+
+  /** Battle mode: just the pistol with 7 rounds and nothing spare. */
+  setBattleLoadout() {
+    this.infinite = false;
+    this.slots = ['pistol'];
+    for (const id of Object.keys(this.ammo) as WeaponId[]) {
+      this.ammo[id] = 0;
+      this.reserve[id] = 0;
+    }
+    this.ammo.pistol = 7;
+    this.ammo.knife = 1;
+    this.slot = 0;
+    this.reset();
+  }
+
+  has(id: WeaponId) {
+    return this.slots.includes(id);
+  }
+
+  /** Battle mode pickup. Guns replace your primary; returns the gun that was dropped, if any. */
+  give(id: WeaponId): WeaponId | null {
+    let dropped: WeaponId | null = null;
+    if (id === 'spear') {
+      if (!this.has('spear')) this.slots.push('spear');
+      this.ammo.spear = Math.min(WEAPONS.spear.magSize, this.ammo.spear + 1);
+    } else if (id === 'knife') {
+      if (!this.has('knife')) this.slots.push('knife');
+    } else if (id === 'pistol') {
+      this.reserve.pistol += 12;
+    } else if (this.has(id)) {
+      this.reserve[id] += WEAPONS[id].magSize * 2;
+    } else {
+      const cur = this.slots.find((s) => s !== 'pistol' && GUNS.includes(s));
+      if (cur) {
+        dropped = cur;
+        this.slots[this.slots.indexOf(cur)] = id;
+      } else this.slots.unshift(id);
+      this.ammo[id] = WEAPONS[id].magSize;
+      this.reserve[id] = WEAPONS[id].magSize * 2;
+      this.slot = this.slots.indexOf(id);
+      this.reset();
+    }
+    this.sortSlots();
+    return dropped;
+  }
+
+  /** Ammo box: spare rounds for every gun you carry. */
+  addAmmo() {
+    for (const id of this.slots) if (GUNS.includes(id)) this.reserve[id] += Math.ceil(WEAPONS[id].magSize * 1.5);
+  }
+
+  /** Keep a stable order: primary, pistol, knife, spear. */
+  private sortSlots() {
+    const cur = this.id;
+    const order = (w: WeaponId) => (w === 'pistol' ? 1 : w === 'knife' ? 2 : w === 'spear' ? 3 : 0);
+    this.slots.sort((a, b) => order(a) - order(b));
+    this.slot = Math.max(0, this.slots.indexOf(cur));
   }
 
   private showCurrent() {
@@ -190,7 +259,7 @@ export class Viewmodel {
   }
 
   toggle() {
-    return this.switchTo(this.slot === 0 ? 1 : 0);
+    return this.switchTo((this.slot + 1) % this.slots.length);
   }
 
   /** Called once per frame with the trigger state. */
@@ -199,7 +268,18 @@ export class Viewmodel {
     const wantShot = d.mode === 'auto' ? held || pressed : pressed;
     if (!wantShot) return 'none';
     if (this.busy || this.cooldown > 0) return pressed ? 'busy' : 'none';
+    if (d.mode === 'melee') {
+      this.cooldown = 60 / d.rpm;
+      this.swingT = 0.32;
+      return 'fired';
+    }
     if (this.ammo[this.id] <= 0) return pressed ? 'empty' : 'none';
+    if (d.mode === 'throw') {
+      this.ammo[this.id]--;
+      this.cooldown = 60 / d.rpm;
+      this.throwT = 0.55;
+      return 'fired';
+    }
     if (!this.overdrive) this.ammo[this.id]--;
     this.cooldown = (60 / d.rpm) * (this.overdrive ? 0.7 : 1);
     const adsMul = 1 - this.adsT * 0.55;
@@ -219,7 +299,9 @@ export class Viewmodel {
   }
 
   startReload() {
+    if (!this.isGun) return false;
     if (this.reloading || this.lowerT > 0 || this.ammo[this.id] >= this.def.magSize) return false;
+    if (!this.infinite && this.reserve[this.id] <= 0) return false;
     this.reloading = true;
     this.reloadT = 0;
     this.marks.clear();
@@ -267,6 +349,8 @@ export class Viewmodel {
       }
     }
     if (this.throwT > 0) this.throwT = Math.max(0, this.throwT - dt);
+    const swing = this.swingT > 0 ? Math.sin((1 - this.swingT / 0.32) * Math.PI) : 0;
+    this.swingT = Math.max(0, this.swingT - dt);
 
     // ADS
     const canAds = this.wantAds && !this.reloading && this.lowerT <= 0 && this.throwT <= 0 && !(o.sprinting && !this.wantAds);
@@ -364,7 +448,12 @@ export class Viewmodel {
       }
       if (t >= 1) {
         this.reloading = false;
-        this.ammo[this.id] = d.magSize;
+        if (this.infinite) this.ammo[this.id] = d.magSize;
+        else {
+          const take = Math.min(d.magSize - this.ammo[this.id], this.reserve[this.id]);
+          this.ammo[this.id] += take;
+          this.reserve[this.id] -= take;
+        }
         this.onReloadDone();
       }
     }
@@ -419,8 +508,13 @@ export class Viewmodel {
     this.gun.rotation.set(
       this.kickRot.x * 0.05 - rTilt + this.sprintBlend * -0.35 + equip * -0.8 - lower * 0.9 - thr * 0.6,
       this.kickYaw.x * 0.02 + this.swayX * 2 * adsDamp + this.sprintBlend * 0.6,
-      rRoll + this.swayX * 3 * adsDamp + this.sprintBlend * 0.25 + (o.crouched ? 0.06 * (1 - a) : 0),
+      rRoll + this.swayX * 3 * adsDamp + this.sprintBlend * 0.25 + (o.crouched ? 0.06 * (1 - a) : 0) + swing * 0.9,
     );
+    if (swing > 0) {
+      this.gun.position.x -= swing * 0.12;
+      this.gun.position.z -= swing * 0.18;
+      this.gun.rotation.y += swing * 0.8;
+    }
     this.root.visible = !this.scoped;
 
     this.flash.getWorldPosition(this.muzzleWorld);

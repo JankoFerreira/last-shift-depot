@@ -16,7 +16,16 @@ export interface PState {
   al: number; // alive 0/1
   it: number; // holding interact
   n: string;
+  lv?: number; // battle mode: lives left
 }
+
+const SPH = [
+  // [height standing, height crouched, radius, head?]
+  [1.62, 1.18, 0.21, 1],
+  [1.25, 0.88, 0.36, 0],
+  [0.85, 0.55, 0.33, 0],
+  [0.4, 0.3, 0.28, 0],
+] as const;
 
 const COLORS = [0xffb21a, 0x5fd0ff, 0xff6ad5, 0x9cff5a];
 
@@ -38,6 +47,8 @@ export class RemotePlayer {
   walk = 0;
   last = 0;
   color: number;
+  lives = 3;
+  battle = false;
   private tag: THREE.Sprite;
 
   constructor(id: string, name: string, index: number) {
@@ -59,6 +70,7 @@ export class RemotePlayer {
     this.hp = s.hp;
     this.alive = !!s.al;
     this.interact = !!s.it;
+    if (s.lv !== undefined) this.lives = s.lv;
     if (s.n && s.n !== this.name) {
       this.name = s.n;
       this.group.remove(this.tag);
@@ -99,7 +111,40 @@ export class RemotePlayer {
     }
     P.torso.rotation.x = -this.pitch * 0.8;
     this.group.visible = this.alive;
+    // in battle, name tags don't show through walls
+    (this.tag.material as THREE.SpriteMaterial).depthTest = this.battle;
     P.visor.emissiveIntensity = this.interact ? 4 + Math.sin(time * 20) * 2 : 4;
+  }
+
+  /** Ray against the body (a few spheres). Returns distance and whether it hit the head. */
+  raycast(o: THREE.Vector3, d: THREE.Vector3, maxT: number): { dist: number; head: boolean } | null {
+    if (!this.alive) return null;
+    let best: { dist: number; head: boolean } | null = null;
+    const c = new THREE.Vector3();
+    for (const [hs, hc, r, head] of SPH) {
+      c.set(this.pos.x, this.pos.y + (this.crouch ? hc : hs), this.pos.z);
+      const ox = o.x - c.x;
+      const oy = o.y - c.y;
+      const oz = o.z - c.z;
+      const b = ox * d.x + oy * d.y + oz * d.z;
+      const cc = ox * ox + oy * oy + oz * oz - r * r;
+      const disc = b * b - cc;
+      if (disc < 0) continue;
+      const t = -b - Math.sqrt(disc);
+      if (t < 0 || t > maxT) continue;
+      if (!best || t < best.dist) best = { dist: t, head: !!head };
+    }
+    return best;
+  }
+
+  /** Is a point inside the body (for spears and knives)? */
+  contains(p: THREE.Vector3, pad = 0) {
+    if (!this.alive) return null;
+    for (const [hs, hc, r, head] of SPH) {
+      const y = this.pos.y + (this.crouch ? hc : hs);
+      if ((p.x - this.pos.x) ** 2 + (p.y - y) ** 2 + (p.z - this.pos.z) ** 2 < (r + pad) ** 2) return { head: !!head };
+    }
+    return null;
   }
 
   /** World position of the gun muzzle (for tracers). */

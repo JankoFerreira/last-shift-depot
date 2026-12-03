@@ -40,6 +40,8 @@ export class Player {
   health = PLAYER.maxHealth;
   sprinting = false;
   sensitivity = 0.0022;
+  /** Ground height under a point. Flat arenas use 0; the battle island uses its terrain. */
+  ground: (x: number, z: number) => number = () => 0;
   // camera feel
   recoilPitch = 0;
   recoilVel = 0;
@@ -185,12 +187,26 @@ export class Player {
       this.vel.y -= PLAYER.gravity * h;
       this.fallSpeed = -this.vel.y;
 
+      const ox = this.pos.x;
+      const oz = this.pos.z;
+      const g0 = this.ground(ox, oz);
+      const wasOnGround = this.wasGrounded && this.pos.y - g0 < 0.05;
       this.moveAxis(0, this.vel.x * h, colliders);
       this.moveAxis(2, this.vel.z * h, colliders);
+      let g = this.ground(this.pos.x, this.pos.z);
+      // terrain too steep to walk up: stay put horizontally
+      const run = Math.hypot(this.pos.x - ox, this.pos.z - oz);
+      if (run > 1e-5 && g > this.pos.y + 0.02 && (g - Math.max(g0, this.pos.y)) / run > 1.6) {
+        this.pos.x = ox;
+        this.pos.z = oz;
+        g = g0;
+      }
       this.grounded = false;
       this.moveAxis(1, this.vel.y * h, colliders);
-      if (this.pos.y <= 0) {
-        this.pos.y = 0;
+      // follow the slope down instead of skipping off it
+      if (wasOnGround && this.vel.y <= 0 && this.pos.y > g && this.pos.y - g < 0.45 && !this.grounded) this.pos.y = g;
+      if (this.pos.y <= g) {
+        this.pos.y = g;
         if (this.vel.y < 0) this.vel.y = 0;
         this.grounded = true;
       }

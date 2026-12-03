@@ -3,10 +3,11 @@ import type { World } from './World';
 import { CONTAINER_H, CONTAINER_L, CONTAINER_W } from './World';
 import { makeBox } from './physics';
 import { buildOutskirts } from './outskirts';
+import type { Terrain } from './battle/terrain';
 
 export type Side = 'north' | 'east' | 'south' | 'west';
 
-export type ObjectiveType = 'repair' | 'collect' | 'hold';
+export type ObjectiveType = 'repair' | 'collect' | 'hold' | 'none';
 
 export interface ObjectiveDef {
   type: ObjectiveType;
@@ -53,8 +54,14 @@ export interface ArenaDef {
   extraction: THREE.Vector3;
   extractionLabel: string;
   pressure: PressureDef;
-  sky?: 'night' | 'dusk';
+  sky?: 'night' | 'dusk' | 'none';
   ground?: 'concrete' | 'grass';
+  /** Battle fields with hills: replaces the flat ground. */
+  terrain?: Terrain;
+  /** Camera far plane / sky size for big maps. */
+  far?: number;
+  /** Skip the built-in medkit and grenade crate (battle fields bring their own loot). */
+  noPickups?: boolean;
   build: (w: World) => void;
 }
 

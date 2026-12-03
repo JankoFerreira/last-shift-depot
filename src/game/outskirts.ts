@@ -45,7 +45,7 @@ export function wallWithOpenings(
   seg(cur, len, 0, height);
 }
 
-function treeGeometries() {
+export function treeGeometries() {
   // broadleaf: lumpy merged blobs
   const blobs: THREE.BufferGeometry[] = [];
   const rnd = (a: number, b: number) => a + Math.random() * (b - a);

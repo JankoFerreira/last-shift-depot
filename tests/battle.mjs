@@ -1,0 +1,247 @@
+// Two-browser battle-mode check (needs the Node server: npm run build && npm run preview).
+// Uses fresh callsigns each run so the coin maths starts from 100.
+import { chromium } from 'playwright';
+import fs from 'node:fs';
+
+const URL = process.env.GAME_URL || 'http://localhost:4173/';
+const SHOTS = process.env.SHOTS_DIR || 'test-shots';
+fs.mkdirSync(SHOTS, { recursive: true });
+const FIELD = process.env.FIELD || 'farm';
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const tag = Math.random().toString(36).slice(2, 6);
+const NA = `Alpha${tag}`;
+const NB = `Bravo${tag}`;
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || '/usr/bin/google-chrome',
+  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
+});
+const errors = [];
+async function open(qs = '') {
+  const ctx = await browser.newContext({ viewport: { width: 640, height: 360 } });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(`${URL}?test=1${qs}`);
+  await page.waitForFunction(() => !!window.__lastShift);
+  return page;
+}
+const st = (page, fn, arg) => page.evaluate(fn, arg);
+const until = (page, fn, arg, timeout = 60000) => page.waitForFunction(fn, arg, { polling: 100, timeout });
+async function signIn(page, name, pin) {
+  await page.click('[data-testid=mode-coop]');
+  await page.fill('[data-testid=name]', name);
+  await page.fill('[data-testid=pin]', pin);
+  await page.click('[data-testid=sign-in]');
+}
+const coins = (page) => st(page, () => window.__lastShift.net?.account?.coins ?? -1);
+
+try {
+  // ---------------------------------------------------------------- accounts
+  const A = await open();
+  await signIn(A, NA, '1234');
+  await A.waitForSelector('[data-testid=coins]');
+  check('A new callsign starts with 100 coins', (await coins(A)) === 100);
+  const X = await open();
+  await signIn(X, NA, '9999');
+  await X.waitForSelector('.neterr', { timeout: 10000 });
+  check('Wrong PIN for an existing callsign is refused', /wrong pin/i.test(await X.locator('.neterr').innerText()));
+  await X.context().close();
+
+  await A.click('[data-testid=create-room]');
+  await A.waitForSelector('[data-testid=room]');
+  const code = (await A.locator('[data-testid=room]').innerText()).trim();
+  await A.click('[data-testid=room-battle]');
+  await A.click(`[data-testid=field-${FIELD}]`);
+  check('Battle needs two players before it can start', await A.locator('[data-testid=host-start]').isDisabled());
+
+  const B = await open(`&room=${code}`);
+  await signIn(B, NB, '4321');
+  await B.waitForSelector('[data-testid=join-room]');
+  await B.click('[data-testid=join-room]');
+  await until(A, () => document.querySelector('[data-testid=roster]')?.getAttribute('data-count') === '2');
+  await until(B, (f) => window.__lastShift.net.mode === 'battle' && window.__lastShift.net.field === f, FIELD);
+  check('The joining player sees battle mode and the chosen field', true);
+
+  await A.fill('[data-testid=stake]', '40');
+  await A.press('[data-testid=stake]', 'Enter');
+  await B.click('[data-testid=stake-all]');
+  await until(A, () => /POT 140/.test(document.querySelector('[data-testid=pot]')?.textContent || ''));
+  check('Stakes add up to the pot in the lobby', true, 'A 40 + B 100');
+  await A.screenshot({ path: `${SHOTS}/battle-01-lobby.png` });
+
+  // ---------------------------------------------------------------- start
+  await A.click('[data-testid=host-start]');
+  await until(B, () => window.__lastShift.state === 'playing' && !!window.__lastShift.battle, null, 90000);
+  await until(A, () => window.__lastShift.net.account.coins === 60);
+  await until(B, () => window.__lastShift.net.account.coins === 0);
+  check('Starting the battle holds the stakes on the server', true, 'A 100→60, B 100→0');
+  check('Both players start with only a pistol and 7 rounds', (await st(B, () => window.__lastShift.vm.slots.join(',') + ':' + window.__lastShift.vm.ammo.pistol + '/' + window.__lastShift.vm.reserve.pistol)) === 'pistol:7/0');
+  check('Players are frozen during the countdown', (await st(A, () => window.__lastShift.battle.phase)) === 'ready');
+  await A.screenshot({ path: `${SHOTS}/battle-02-ready.png` });
+  await st(A, () => (window.__lastShift.battle.readyT = 0));
+  await st(B, () => (window.__lastShift.battle.readyT = 0));
+  await until(A, () => window.__lastShift.battle.phase === 'fight');
+
+  // ---------------------------------------------------------------- loot
+  const gun = await st(A, () => {
+    const g = window.__lastShift;
+    const it = g.battle.loot.items.find((i) => i.kind === 'gun' && i.weapon === 'shotgun' && i.alive);
+    g.player.pos.set(it.pos.x + 0.4, it.pos.y, it.pos.z);
+    g.player.vel.set(0, 0, 0);
+    return it.id;
+  });
+  await sleep(400);
+  check('Standing on loot shows a pick-up prompt', /Pick up/.test(await A.locator('[data-testid=prompt]').innerText()));
+  await A.keyboard.press('KeyE');
+  await until(A, () => window.__lastShift.vm.slots.includes('shotgun'));
+  await until(B, (id) => !window.__lastShift.battle.loot.get(id)?.alive, gun);
+  check('Picking up a gun gives it to you and removes it for everyone', true);
+  const medkitOk = await st(A, () => {
+    const g = window.__lastShift;
+    const it = g.battle.loot.items.find((i) => i.kind === 'medkit' && i.alive);
+    g.player.pos.set(it.pos.x, it.pos.y, it.pos.z);
+    return g.battle.prompt();
+  });
+  check('Medkits are left alone at full health', /full/i.test(medkitOk), medkitOk);
+
+  // ---------------------------------------------------------------- shooting another player
+  await st(B, () => {
+    const g = window.__lastShift;
+    g.player.pos.set(4, g.world.heightAt(4, 26), 26);
+    g.player.vel.set(0, 0, 0);
+  });
+  await st(A, () => {
+    const g = window.__lastShift;
+    g.player.pos.set(-4, g.world.heightAt(-4, 26), 26);
+    g.player.vel.set(0, 0, 0);
+    g.player.yaw = -Math.PI / 2; // face +X
+    g.player.pitch = -0.08;
+    g.vm.switchTo(g.vm.slots.indexOf('shotgun'));
+  });
+  await until(A, (id) => {
+    const r = window.__lastShift.remotes.get(id);
+    return r && Math.abs(r.pos.x - 4) < 0.3 && Math.abs(r.pos.z - 26) < 0.3;
+  }, await st(B, () => window.__lastShift.localId));
+  await until(A, () => window.__lastShift.vm.id === 'shotgun' && !window.__lastShift.vm.busy);
+  await sleep(300);
+  const hp0 = await st(B, () => window.__lastShift.player.health);
+  if (process.env.DEBUG) console.log(await st(A, () => { const g = window.__lastShift; const o = g.camera.getWorldPosition(g.camera.position.clone()); const d = g.camera.getWorldDirection(g.camera.position.clone()); const r = [...g.remotes.values()][0]; return JSON.stringify({ o, d, rp: r.pos, alive: r.alive, hit: r.raycast(o, d, 50), state: g.state, phase: g.battle.phase, dead: g.dead, ammo: g.vm.currentAmmo, enabled: g.input.enabled }); }));
+  await A.mouse.click(320, 180);
+  if (process.env.DEBUG) { await sleep(1500); console.log(await st(A, () => window.__lastShift.shots + ' shots ' + window.__lastShift.hits + ' hits')); }
+  await until(B, (h) => window.__lastShift.player.health < h, hp0, 20000);
+  check('Shooting another player damages them', true, `B health ${hp0} → ${await st(B, () => Math.round(window.__lastShift.player.health))}`);
+
+  // ---------------------------------------------------------------- deaths, lives, respawns
+  const aId = await st(A, () => window.__lastShift.localId);
+  await st(B, (a) => {
+    const g = window.__lastShift;
+    g.invulnT = 0;
+    g.hurt(500, g.player.pos.clone(), g.player.pos.clone().set(0, 0, 0), a);
+  }, aId);
+  await until(B, () => window.__lastShift.battle.lives === 2 && window.__lastShift.dead);
+  await until(A, () => window.__lastShift.battle.kills === 1);
+  check('A death costs a life and credits the killer', true);
+  check('The kill shows in the kill feed', /▸/.test(await A.locator('[data-testid=feed]').innerText()));
+  await B.screenshot({ path: `${SHOTS}/battle-03-died.png` });
+  await st(B, () => (window.__lastShift.respawnT = 0.1));
+  await until(B, () => !window.__lastShift.dead);
+  check('Respawn: back with a pistol and 7 rounds only', (await st(B, () => window.__lastShift.vm.slots.join(',') + ':' + window.__lastShift.vm.ammo.pistol)) === 'pistol:7');
+  const away = await st(B, () => Math.hypot(window.__lastShift.player.pos.x - 4, window.__lastShift.player.pos.z - 26));
+  check('Respawns land somewhere else on the field', away > 5, `${away.toFixed(1)} m from where B died`);
+
+  // the knife: from behind it does double damage
+  await st(A, () => window.__lastShift.vm.give('knife'));
+  await st(B, () => {
+    const g = window.__lastShift;
+    g.invulnT = 0;
+    g.player.health = 100;
+    g.player.pos.set(2, g.world.heightAt(2, 26), 26);
+    g.player.yaw = -Math.PI / 2; // facing +X, away from A
+  });
+  await st(A, () => {
+    const g = window.__lastShift;
+    g.player.pos.set(0.4, g.world.heightAt(0.4, 26), 26);
+    g.player.yaw = -Math.PI / 2;
+    g.player.pitch = -0.15;
+    g.vm.switchTo(g.vm.slots.indexOf('knife'));
+  });
+  await until(A, () => window.__lastShift.vm.id === 'knife' && !window.__lastShift.vm.busy);
+  await sleep(600);
+  await A.mouse.click(320, 180);
+  await until(B, () => window.__lastShift.battle.lives === 1, null, 15000);
+  check('Knife from behind is a backstab: one stab kills (55 × 2)', true);
+  await st(B, () => (window.__lastShift.respawnT = 0.1));
+  await until(B, () => !window.__lastShift.dead);
+
+  // spear throw
+  await st(A, () => window.__lastShift.vm.give('spear'));
+  await st(B, () => {
+    const g = window.__lastShift;
+    g.invulnT = 0;
+    g.player.health = 100;
+    g.player.pos.set(8, g.world.heightAt(8, 26), 26);
+  });
+  await st(A, () => {
+    const g = window.__lastShift;
+    g.player.pos.set(0, g.world.heightAt(0, 26), 26);
+    g.player.yaw = -Math.PI / 2;
+    g.player.pitch = -0.06;
+    g.vm.switchTo(g.vm.slots.indexOf('spear'));
+  });
+  await until(A, (id) => {
+    const r = window.__lastShift.remotes.get(id);
+    return r && Math.abs(r.pos.x - 8) < 0.3 && r.alive;
+  }, await st(B, () => window.__lastShift.localId));
+  await until(A, () => window.__lastShift.vm.id === 'spear' && !window.__lastShift.vm.busy);
+  await sleep(600);
+  await A.mouse.click(320, 180);
+  await until(B, () => window.__lastShift.player.health < 100, null, 20000);
+  check('A thrown spear hits a player', true, `B health → ${await st(B, () => Math.round(window.__lastShift.player.health))}`);
+  await until(A, () => window.__lastShift.battle.loot.items.some((i) => i.kind === 'spear' && i.dynamic && i.alive), null, 20000);
+  check('The spear lands as a pickup anyone can grab', true);
+
+  // ---------------------------------------------------------------- last life → winner → payout
+  await st(B, (a) => {
+    const g = window.__lastShift;
+    g.invulnT = 0;
+    g.hurt(500, g.player.pos.clone(), g.player.pos.clone().set(0, 0, 0), a);
+  }, aId);
+  await until(B, () => window.__lastShift.battle.eliminated);
+  await until(A, () => window.__lastShift.battle.phase === 'over');
+  check('Losing the last life eliminates you and ends a 2-player match', true);
+  await until(A, () => window.__lastShift.net.account.coins === 200, null, 15000);
+  check('The winner gets the whole pot from the server', true, 'A 60 + 140 = 200');
+  check('The loser keeps nothing they staked', (await coins(B)) === 0);
+  await until(A, () => window.__lastShift.state === 'victory', null, 90000);
+  await until(B, () => window.__lastShift.state === 'gameover', null, 90000);
+  await sleep(500);
+  check('Winner sees LAST ONE STANDING', (await A.locator('[data-testid=end-title]').innerText()) === 'LAST ONE STANDING');
+  check('Loser sees who won', new RegExp(`${NA.toUpperCase()} WINS`).test(await B.locator('[data-testid=end-title]').innerText()));
+  await A.screenshot({ path: `${SHOTS}/battle-04-winner.png` });
+  await B.screenshot({ path: `${SHOTS}/battle-05-loser.png` });
+
+  await A.click('[data-testid=to-lobby]');
+  await B.click('[data-testid=to-lobby]');
+  await until(A, () => window.__lastShift.state === 'menu' && window.__lastShift.coop);
+  check('Back to the lobby keeps the room together', (await A.locator('[data-testid=roster]').getAttribute('data-count')) === '2');
+
+  // coins persist: sign in again from a fresh browser
+  const C = await open();
+  await signIn(C, NA.toLowerCase(), '1234');
+  await C.waitForSelector('[data-testid=coins]');
+  check('Coins are saved on the server (sign in again, any letter case)', (await coins(C)) === 200);
+  await C.context().close();
+} catch (e) {
+  check('Battle test completed without exceptions', false, String(e).slice(0, 500));
+}
+
+check('No page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+await browser.close();
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} battle checks passed.`);
+process.exit(failed.length ? 1 : 0);

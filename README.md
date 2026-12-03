@@ -29,15 +29,46 @@ npm run build:single   # one self-contained file: dist-single/index.html (solo o
 
 ## Co-op
 
-Choose **CO-OP** on the menu, enter a callsign and click **CREATE ROOM**. Share the 4-letter code or the invite link (`/?room=CODE`). Up to 4 players. The host picks the difficulty and starts the mission.
+Choose **CO-OP** on the menu and sign in with a callsign and a 4-digit PIN. A new callsign is created with **100 coins**. Your coins live on the server, so they follow you to any device.
 
-- The host's browser runs the enemies and objectives. Everyone else sends their position, shots and hits, so hit registration feels instant on your own screen.
+**CREATE ROOM**, then share the 4-letter code or the invite link (`/?room=CODE`). Up to 4 players. The host picks the game mode and starts.
+
+### Mode 1: Mission (fight the machines)
+
+The normal campaign, played together.
+
+- The host's browser runs the enemies and objectives.
 - Enemy pressure scales with squad size.
-- If you go down, you spectate a teammate and respawn after 10 seconds. The mission fails only if the whole squad is down at once.
-- Extraction needs every living player inside the zone.
-- If the host leaves, the room hands host to someone else, though the current arena state starts fresh for the new host.
+- If you go down, you spectate and respawn after 10 seconds. The mission fails only if the whole squad is down at once.
+- Extraction needs every living player in the zone.
+- **Coins:** each extraction pays every player 15, 25, 35 and 45 coins (arenas 1 to 4), plus 30 for finishing the mission.
 
-The server is a small relay (rooms, codes, message forwarding) and holds no game state.
+### Mode 2: Battle (fight each other)
+
+Last one standing, with a wager.
+
+- The host picks a field:
+  - **Ember Island:** large, 320 m, with a river, a lake island, boats, two mountains, watchtowers and a volcano with a lava crater.
+  - **Outskirts Farm:** small, for quick matches.
+- Each player sets a **stake** from 0 to all their coins. Starting the match holds the stakes on the server, and the winner takes the whole pot.
+- Everyone starts on the edge of the field with a **pistol and 7 rounds** and nothing spare. The good gear is at the **centre**: rifles, shotguns, SMGs, a marksman rifle, knives, spears, grenades and ammo. More is hidden around the map (watchtowers, the island shack, boats, cabins).
+- **E** picks things up. **1–4** switch weapons.
+  - The **knife** does double damage from behind.
+  - **Spears** are thrown with a click and can be picked up again where they land.
+- **3 lives** each. When you die:
+  - Your guns and spears drop where you fell.
+  - You respawn somewhere away from the others with a pistol and 7 rounds.
+- Medkits and ammo boxes respawn. Water slows you down, and lava burns.
+- **Leaving:**
+  - If a player leaves mid-match, they forfeit their stake.
+  - If the host leaves, the match is cancelled and every stake is refunded.
+
+The server keeps the accounts and wagers in `data/accounts.json` (folder set by `DATA_DIR`). PINs are stored as salted scrypt hashes. Five wrong PINs lock sign-in for a minute.
+
+**Coming next:**
+- The 30-second trap and build phase with the coin shop, and the 1-second trap map.
+- Day and night, with drones and robots at night.
+- The volcano erupting at 12 minutes.
 
 ## Controls
 
@@ -47,7 +78,8 @@ The server is a small relay (rooms, codes, message forwarding) and holds no game
 | Mouse | Look |
 | Left click | Fire (semi-autos: one click = one shot; automatics fire while held) |
 | Right click | Aim down sights (scope on the marksman rifle) |
-| E (hold) | Repair a generator |
+| E | Hold to repair a generator; pick up loot in battle |
+| 3 / 4 | Knife / spear (battle) |
 | Space | Jump |
 | Shift | Sprint |
 | C | Crouch (hold). Sprint + C = slide |
@@ -150,6 +182,7 @@ npx playwright install chromium   # one-time browser download for the test runne
 npm run build && npm run preview  # terminal 1
 npm test                          # terminal 2 — screenshots land in test-shots/
 npm run test:coop                 # two-browser co-op check
+npm run test:battle               # two-browser battle check (accounts, stakes, loot, kills, payout)
 ```
 
 Optional environment variables: `GAME_URL`, `CHROME_PATH` and `SHOTS_DIR`. The test adds `?test=1` to the URL, which skips mouse capture and fullscreen (headless browsers can't do either) and exposes `window.__lastShift`.
@@ -169,6 +202,8 @@ src/
     Net.ts           WebSocket client for co-op rooms
     RemotePlayers.ts teammate avatars with name tags
     settings.ts      graphics quality presets
+    battle/          battle mode: Battle.ts (rules, lives, spears, network), Loot.ts, fields.ts,
+                     emberIsland.ts (the big island), terrain.ts (height field + ray tests)
     World.ts         arena builder: colliders, gates, floodlights, rain, pickups
     Player.ts        movement, jump, crouch, slide, collisions, camera feel
     Viewmodel.ts     first-person guns: switching, firing modes, ADS, recoil springs, reloads
@@ -183,4 +218,5 @@ src/
     physics.ts       AABB / ray / sphere helpers
 tests/playtest.mjs   automated solo playtest
 tests/coop.mjs       two-browser co-op test
+tests/battle.mjs     two-browser battle test
 ```

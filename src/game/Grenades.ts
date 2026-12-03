@@ -20,6 +20,8 @@ interface Nade {
 }
 
 export class Grenades {
+  /** Ground height (terrain on battle fields). */
+  ground: (x: number, z: number) => number = () => 0;
   nades: Nade[] = [];
   private rings: { mesh: THREE.Mesh; t: number }[] = [];
   onExplode: (pos: THREE.Vector3, owner: string) => void = () => {};
@@ -68,8 +70,9 @@ export class Grenades {
         n.vel.y -= 20 * h;
         n.pos.addScaledVector(n.vel, h);
         // ground
-        if (n.pos.y < R) {
-          n.pos.y = R;
+        const gy = this.ground(n.pos.x, n.pos.z);
+        if (n.pos.y < gy + R) {
+          n.pos.y = gy + R;
           if (n.vel.y < -1.5) this.bounce(n);
           n.vel.y = Math.abs(n.vel.y) * 0.35;
           n.vel.x *= 0.7;

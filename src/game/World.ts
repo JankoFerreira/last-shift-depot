@@ -73,16 +73,29 @@ export class World {
     scene.fog = new THREE.FogExp2(p.fog, p.fogDensity);
     this.buildEnvironment(renderer);
     this.buildMaterials();
-    this.buildGround();
+    if (!def.terrain) this.buildGround();
     this.buildPerimeter();
     const hemi = new THREE.HemisphereLight(p.hemiSky, p.hemiGround, p.hemiIntensity);
     scene.add(hemi);
     def.build(this);
-    this.buildMedkit();
-    this.buildAmmoCrate();
+    if (!def.noPickups) {
+      this.buildMedkit();
+      this.buildAmmoCrate();
+    }
     if (p.rain) this.buildRain();
     if (def.sky === 'dusk') this.buildDuskSky();
-    else this.buildNightSky();
+    else if (def.sky !== 'none') this.buildNightSky();
+  }
+
+  /** Ground height (terrain on battle fields, otherwise flat at 0). */
+  heightAt = (x: number, z: number) => (this.def.terrain ? this.def.terrain.height(x, z) : 0);
+
+  /** Distance along a normalized ray to the ground, or -1 if it doesn't reach within maxT. */
+  rayGround(o: THREE.Vector3, d: THREE.Vector3, maxT: number) {
+    if (this.def.terrain) return this.def.terrain.raycast(o, d, maxT);
+    if (d.y >= -1e-4) return -1;
+    const t = -o.y / d.y;
+    return t <= maxT ? t : -1;
   }
 
   private buildDuskSky() {
@@ -256,11 +269,11 @@ export class World {
     this.colliders.push(makeBox(x - hx, 0, z - hz, x + hx, 0.82, z + hz));
   }
 
-  barrel(x: number, z: number, color = 0x1f5fa8) {
+  barrel(x: number, z: number, color = 0x1f5fa8, y0 = this.heightAt(x, z)) {
     const explosive = color === 0x8a1c14;
     const mat = new THREE.MeshStandardMaterial({ color: explosive ? 0xb3201a : color, roughness: 0.4, metalness: 0.6 });
     const m = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.9, 16), mat);
-    m.position.set(x, 0.45, z);
+    m.position.set(x, y0 + 0.45, z);
     m.castShadow = m.receiveShadow = true;
     this.scene.add(m);
     if (explosive) {
@@ -269,9 +282,9 @@ export class World {
       band.position.y = 0.12;
       m.add(band);
     }
-    const c = makeBox(x - 0.3, 0, z - 0.3, x + 0.3, 0.9, z + 0.3);
+    const c = makeBox(x - 0.3, y0, z - 0.3, x + 0.3, y0 + 0.9, z + 0.3);
     this.colliders.push(c);
-    this.barrels.push({ collider: c, mesh: m, explosive, hp: 30, pos: new THREE.Vector3(x, 0.5, z), alive: true });
+    this.barrels.push({ collider: c, mesh: m, explosive, hp: 30, pos: new THREE.Vector3(x, y0 + 0.5, z), alive: true });
   }
 
   barrelIndexFor(c: { min: THREE.Vector3 }) {
@@ -651,13 +664,17 @@ export class World {
       g.lampMat.emissiveIntensity = 0.15 + flash * 9;
       g.light.intensity = flash * 60;
     }
-    this.medkit.visible = medkitActive;
-    this.medkitBeam.visible = medkitActive;
-    this.medkitLight.intensity = medkitActive ? 6 + Math.sin(time * 4) * 2 : 0;
-    this.medkit.rotation.y = time * 1.6;
-    this.medkit.position.y = this.medkitPos.y + 1.0 + Math.sin(time * 2.4) * 0.12;
-    this.ammoCrate.visible = ammoActive;
-    this.ammoLight.intensity = ammoActive ? 4 + Math.sin(time * 5) * 1.5 : 0;
+    if (this.medkit) {
+      this.medkit.visible = medkitActive;
+      this.medkitBeam.visible = medkitActive;
+      this.medkitLight.intensity = medkitActive ? 6 + Math.sin(time * 4) * 2 : 0;
+      this.medkit.rotation.y = time * 1.6;
+      this.medkit.position.y = this.medkitPos.y + 1.0 + Math.sin(time * 2.4) * 0.12;
+    }
+    if (this.ammoCrate) {
+      this.ammoCrate.visible = ammoActive;
+      this.ammoLight.intensity = ammoActive ? 4 + Math.sin(time * 5) * 1.5 : 0;
+    }
     for (const f of this.flickerLamps) {
       const k = Math.sin(time * 37 + f.phase) * Math.sin(time * 3.1 + f.phase) > 0.92 ? 0.25 : 1;
       f.light.intensity = f.base * k;

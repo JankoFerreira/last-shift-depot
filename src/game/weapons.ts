@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { noiseTexture } from './textures';
 
-export type WeaponId = 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'marksman';
-export type FireMode = 'semi' | 'auto' | 'pump' | 'bolt';
-export type ShotSound = 'shotPistol' | 'shotSmg' | 'shotShotgun' | 'shotRifle' | 'shotMarksman';
+export type WeaponId = 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'marksman' | 'knife' | 'spear';
+export const GUNS: WeaponId[] = ['pistol', 'smg', 'shotgun', 'rifle', 'marksman'];
+export type FireMode = 'semi' | 'auto' | 'pump' | 'bolt' | 'melee' | 'throw';
+export type ShotSound = 'shotPistol' | 'shotSmg' | 'shotShotgun' | 'shotRifle' | 'shotMarksman' | 'swing';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -205,6 +206,72 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     muzzle: [0, 0.03, -0.82],
     flashScale: 1.6,
     stats: { damage: 10, rate: 1, range: 10, control: 5 },
+  },
+  knife: {
+    id: 'knife',
+    name: 'Ridgeback',
+    model: 'K-7',
+    role: 'Combat knife',
+    blurb: 'Quiet and quick. Hits from behind do double damage.',
+    mode: 'melee',
+    magSize: 1,
+    rpm: 110,
+    damage: 55,
+    pellets: 1,
+    hipSpread: 0,
+    adsSpread: 0,
+    moveSpread: 0,
+    bloom: 0,
+    range: 2.4,
+    reloadTime: 1,
+    adsFov: 75,
+    adsMoveMul: 1,
+    scope: false,
+    recoilPitch: 0,
+    recoilYaw: 0,
+    kickZ: 0,
+    kickRot: 0,
+    sound: 'swing',
+    sightY: 0,
+    adsZ: -0.4,
+    vmScale: 1,
+    hip: [0.16, -0.14, -0.36],
+    muzzle: [0, 0.02, -0.2],
+    flashScale: 0,
+    stats: { damage: 6, rate: 5, range: 1, control: 10 },
+  },
+  spear: {
+    id: 'spear',
+    name: 'Fishing spear',
+    model: 'SP-2',
+    role: 'Thrown',
+    blurb: 'Throw it with a click. Pick it up again where it lands.',
+    mode: 'throw',
+    magSize: 3,
+    rpm: 60,
+    damage: 85,
+    pellets: 1,
+    hipSpread: 0,
+    adsSpread: 0,
+    moveSpread: 0,
+    bloom: 0,
+    range: 60,
+    reloadTime: 1,
+    adsFov: 62,
+    adsMoveMul: 0.85,
+    scope: false,
+    recoilPitch: 0,
+    recoilYaw: 0,
+    kickZ: 0,
+    kickRot: 0,
+    sound: 'swing',
+    sightY: 0.02,
+    adsZ: -0.42,
+    vmScale: 1,
+    hip: [0.17, -0.12, -0.3],
+    muzzle: [0, 0.02, -0.9],
+    flashScale: 0,
+    stats: { damage: 8, rate: 1, range: 4, control: 6 },
   },
 };
 
@@ -534,7 +601,55 @@ export function buildMarksman(): WeaponModel {
   return { group: g, action, mag, flashAnchor: flash(g, WEAPONS.marksman.muzzle), extra: action };
 }
 
+export function buildKnife(): WeaponModel {
+  const m = mats(0xd8a032, 0x1e2024, 0x34383e);
+  const g = new THREE.Group();
+  const grip = rightHand(m, g, -0.01, 0.04, 0.15);
+  B(0.026, 0.1, 0.03, m.polymer, 0, -0.04, 0, grip);
+  const blade = new THREE.Group();
+  g.add(blade);
+  B(0.05, 0.012, 0.018, m.dark, 0, 0.012, 0.0, blade);
+  B(0.004, 0.032, 0.17, m.bright, 0, 0.022, -0.09, blade);
+  B(0.0035, 0.012, 0.05, m.bright, 0, 0.034, -0.19, blade, 0.35, 0, 0);
+  B(0.0045, 0.006, 0.17, m.accent, 0, 0.008, -0.09, blade);
+  return { group: g, action: blade, mag: null, flashAnchor: flash(g, WEAPONS.knife.muzzle) };
+}
+
+export function buildSpear(): WeaponModel {
+  const m = mats(0x5fd0ff, 0x2a2c30, 0x6a6f76);
+  const g = new THREE.Group();
+  const shaft = new THREE.Group();
+  g.add(shaft);
+  C(0.009, 1.3, m.frame, 0, 0.02, -0.25, shaft);
+  C(0.012, 0.14, m.polymer, 0, 0.02, 0.02, shaft);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.12, 8), m.bright);
+  tip.rotation.x = -Math.PI / 2;
+  tip.position.set(0, 0.02, -0.96);
+  shaft.add(tip);
+  for (const s of [-1, 1]) B(0.004, 0.03, 0.05, m.steel, s * 0.012, 0.02, -0.88, shaft, 0, 0, s * 0.4);
+  rightHand(m, g, 0.0, 0.03, 0.05);
+  return { group: g, action: shaft, mag: null, flashAnchor: flash(g, WEAPONS.spear.muzzle) };
+}
+
+/** A spear as a world object (thrown or lying on the ground), pointing along -Z. */
+export function buildSpearProp(): THREE.Group {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x5a4a38, roughness: 0.8 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xc9ccd1, metalness: 0.9, roughness: 0.3 });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.8, 6), wood);
+  shaft.rotation.x = Math.PI / 2;
+  g.add(shaft);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.22, 8), steel);
+  tip.rotation.x = -Math.PI / 2;
+  tip.position.z = -1.0;
+  g.add(tip);
+  g.traverse((o) => (o.castShadow = true));
+  return g;
+}
+
 export const MODEL_BUILDERS: Record<WeaponId, () => WeaponModel> = {
+  knife: buildKnife,
+  spear: buildSpear,
   pistol: buildPistol,
   smg: buildSmg,
   shotgun: buildShotgun,

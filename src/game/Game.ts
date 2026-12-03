@@ -21,6 +21,9 @@ import { Objectives, ObjPlayer, ObjState } from './Objectives';
 import { Net, NetMsg } from './Net';
 import { RemotePlayer, PState } from './RemotePlayers';
 import { QUALITY, Quality, settings } from './settings';
+import type { ArenaDef } from './arenas';
+import { Battle, BattleHud } from './battle/Battle';
+import { field as getField } from './battle/fields';
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'intermission' | 'victory' | 'gameover';
 type SpawnType = 'rusher' | 'heavy' | 'robot';
@@ -100,6 +103,15 @@ export interface HudState {
   respawnIn: number;
   spectating: string;
   quality: Quality;
+  battle: BattleHud | null;
+  account: { name: string; coins: number; wins: number } | null;
+  roomMode: 'mission' | 'battle';
+  roomField: string;
+  roomPlayers: { id: string; name: string; coins: number; stake: number; host: boolean; you: boolean }[];
+  reserve: number;
+  slotKeys: string[];
+  coinMsg: string;
+  coinMsgId: number;
 }
 
 export interface HudDom {
@@ -115,6 +127,8 @@ export interface HudDom {
 }
 
 const MAX_GRENADES = 4;
+/** Player-vs-player damage tuning so no gun is a guaranteed one-shot at range. */
+const PVP_SCALE: Partial<Record<WeaponId, number>> = { shotgun: 0.5, smg: 0.85, marksman: 0.9 };
 const RESPAWN_TIME = 10;
 const SENS_KEY = 'lastShift.sensitivity';
 const PREFS_KEY = 'lastShift.prefs';
@@ -178,6 +192,12 @@ export class Game {
   private comboBy = new Map<string, { n: number; t: number }>();
   private creditTo = '';
   private pendingRemote = 0;
+  battle: Battle | null = null;
+  private battleEndT = 0;
+  private battleWon = false;
+  arenaDef: ArenaDef = ARENAS[0];
+  coinMsg = '';
+  coinMsgId = 0;
 
   // run state
   arena = 0;
@@ -399,7 +419,24 @@ export class Game {
 
   // ---------------------------------------------------------------- co-op
   /** Create or join a co-op room. */
+  private ensureNet() {
+    if (this.net) return;
+    this.net = new Net();
+    this.net.onMessage = (from, d) => this.onNet(from, d);
+    this.net.onRoster = () => {
+      this.syncRemotes();
+      if (this.isHost && this.state === 'playing' && !this.battle) this.checkTeamWipe();
+      this.emit(true);
+    };
+    this.net.onAccount = () => this.emit(true);
+    this.net.onClose = () => {
+      this.clearRemotes();
+      this.emit(true);
+    };
+  }
+
   async connect(mode: 'create' | 'join', code = '') {
+    this.ensureNet();
     if (!this.net) {
       this.net = new Net();
       this.net.onMessage = (from, d) => this.onNet(from, d);
@@ -428,6 +465,7 @@ export class Game {
   /** Host: start the co-op run for everyone. */
   hostStart() {
     if (!this.coop || !this.isHost) return;
+    if (this.net!.mode === 'battle') return this.hostStartBattle();
     this.net!.all({ t: 'start', diff: this.diff.id, arena: 0 });
     this.net!.setStarted(true);
     this.start(this.diff.id, this.primary);
@@ -457,11 +495,28 @@ export class Game {
 
   private onNet(from: string, d: NetMsg) {
     if (from === 'server') {
-      // a player joined a game already in progress: bring them in
-      if (d.t === 'peer' && this.isHost && this.state !== 'menu' && typeof d.id === 'string') this.net!.to(d.id, { t: 'start', diff: this.diff.id, arena: this.arena });
+      // a player joined a mission already in progress: bring them in
+      if (d.t === 'peer' && this.isHost && this.state !== 'menu' && !this.battle && typeof d.id === 'string') this.net!.to(d.id, { t: 'start', diff: this.diff.id, arena: this.arena });
+      if (d.t === 'room' && this.battle && (d.pot as number) > 0) this.battle.pot = d.pot as number;
+      if (d.t === 'aborted' && this.battle) {
+        this.toLobby();
+        this.coinNote(String(d.reason));
+      }
+      if (d.t === 'reward') {
+        this.coinNote(`+${d.amount} COINS`);
+        this.audio.play('coin', { volume: 0.8 });
+      }
+      if (d.t === 'paid') this.coinNote(d.id === this.localId ? `+${d.pot} COINS · YOU WON THE POT` : `${d.name} won ${d.pot} coins`);
+      return;
+    }
+    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend'].includes(d.t)) {
+      this.battle.onNet(from, d);
       return;
     }
     switch (d.t) {
+      case 'bstart':
+        if (!this.isHost) this.startBattle(d.field as string, (d.sp as Record<string, number>)[this.localId] ?? 0, d.diff as DifficultyId);
+        break;
       case 'start':
         if (!this.isHost) this.start(d.diff as DifficultyId, this.primary, d.arena as number);
         break;
@@ -486,7 +541,8 @@ export class Game {
       case 'nade': {
         const owner = (d.owner as string) || from;
         if (owner === this.localId) break;
-        this.grenadeSys.throw(fromV3(d.o as V3), fromV3(d.v as V3), !this.isHost, owner);
+        // in battle every client runs every grenade and takes its own damage
+        this.grenadeSys.throw(fromV3(d.o as V3), fromV3(d.v as V3), !this.isHost && !this.battle, owner);
         if (this.isHost && !d.owner) this.net!.all({ t: 'nade', o: d.o, v: d.v, owner: from });
         break;
       }
@@ -511,7 +567,10 @@ export class Game {
       case 'boom':
         if (!this.isHost) {
           const b = this.world.removeBarrel(d.i as number);
-          if (b) this.grenadeSys.explode(b.pos, true);
+          if (b) {
+            this.grenadeSys.explode(b.pos, true);
+            if (this.battle) this.onBlast(b.pos, (d.by as string) || '', 220, 5.5);
+          }
         }
         break;
       case 'pickup':
@@ -539,8 +598,138 @@ export class Game {
     }
   }
 
+  // ---------------------------------------------------------------- battle mode
+  /** Host: everyone to the chosen field, each at their own starting point. */
+  hostStartBattle() {
+    const net = this.net!;
+    if (net.players.length < 2) {
+      this.coinNote('Battle needs at least 2 players');
+      return;
+    }
+    const f = getField(net.field);
+    const order = net.players.map((p) => p.id).sort(() => Math.random() - 0.5);
+    const step = Math.max(1, Math.floor(f.spawns.length / order.length));
+    const sp: Record<string, number> = {};
+    order.forEach((id, i) => (sp[id] = (i * step) % f.spawns.length));
+    net.setStarted(true);
+    net.all({ t: 'bstart', field: f.id, sp, diff: this.diff.id });
+    this.startBattle(f.id, sp[this.localId], this.diff.id);
+  }
+
+  startBattle(fieldId: string, spawn: number, diff?: DifficultyId) {
+    if (diff) this.diff = DIFFICULTIES[diff];
+    this.audio.init();
+    this.audio.resume();
+    this.audio.setMuffled(false);
+    this.battle?.dispose();
+    const f = getField(fieldId);
+    this.loadDef(f.arena, 0);
+    this.battle = new Battle(this, f, this.net?.pot ?? 0);
+    this.vm.setBattleLoadout();
+    this.score = this.shots = this.hits = this.kills = this.headshots = 0;
+    this.grenades = 0;
+    this.runTime = 0;
+    this.combo = 0;
+    this.overdrive = 0;
+    this.overdriveT = 0;
+    this.vm.overdrive = false;
+    this.finalScore = 0;
+    this.newBest = false;
+    this.battleEndT = 0;
+    this.effects.clear();
+    const at = f.spawns[spawn % f.spawns.length];
+    this.player.reset(at.clone(), Math.atan2(at.x - f.centre.x, at.z - f.centre.z));
+    this.player.health = PLAYER.maxHealth;
+    this.vm.reset();
+    this.vm.scene.visible = true;
+    this.dying = false;
+    this.dead = false;
+    this.invulnT = 0;
+    this.hurtFx = 0;
+    this.throwPending = -1;
+    this.showBanner(f.name.toUpperCase(), 'Get ready…', 3);
+    this.state = 'playing';
+    this.input.reset();
+    this.input.enabled = true;
+    this.requestLock();
+    this.requestFullscreen();
+    this.emit(true);
+  }
+
+  /** Battle over: show the result in a few seconds. */
+  endBattleSoon(won: boolean) {
+    this.battleWon = won;
+    this.battleEndT = 4;
+  }
+
+  private finalizeBattle() {
+    this.finalScore = this.kills;
+    this.state = this.battleWon ? 'victory' : 'gameover';
+    this.input.enabled = false;
+    this.dead = false;
+    this.dying = false;
+    if (this.isHost) this.net?.setStarted(false);
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.emit(true);
+  }
+
+  /** Co-op: leave the match but stay in the room. */
+  toLobby() {
+    this.battle?.dispose();
+    this.battle = null;
+    this.battleEndT = 0;
+    this.enemies.clear();
+    this.robots.clear();
+    this.grenadeSys.clear();
+    this.effects.clear();
+    if (this.isHost) this.net?.setStarted(false);
+    this.loadArena(0);
+    this.state = 'menu';
+    this.dead = false;
+    this.dying = false;
+    this.input.enabled = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.exitFullscreen();
+    this.emit(true);
+  }
+
+  // --- small helpers the battle code uses
+  popupText(s: string) {
+    this.popup = s;
+    this.popupId++;
+  }
+  coinNote(s: string) {
+    this.coinMsg = s;
+    this.coinMsgId++;
+    this.emit(true);
+  }
+  emitNow() {
+    this.emit(true);
+  }
+  hitFeedback(kill: boolean, head: boolean) {
+    this.showHitmarker(kill, head);
+    this.audio.play('hit', { volume: 0.7 });
+  }
+  /** Damage the local player. `silent` is for damage over time (lava): no invulnerability window. */
+  hurt(dmg: number, from: THREE.Vector3, knock: THREE.Vector3, by = '', silent = false) {
+    if (this.battle && by) this.battle.lastAttacker = by;
+    if (silent) {
+      if (this.dead || this.dying || this.debug.invulnerable) return;
+      this.player.health = Math.max(0, this.player.health - dmg);
+      this.hurtFx = Math.min(1, this.hurtFx + dmg / 20);
+      if (this.player.health <= 0) this.die();
+      return;
+    }
+    this.onLocalHit(dmg, from, knock);
+  }
+
   // ---------------------------------------------------------------- arenas
   private loadArena(index: number) {
+    this.loadDef(ARENAS[index], index);
+  }
+
+  private loadDef(def: ArenaDef, index: number) {
+    this.arenaDef = def;
     const old = this.world;
     if (old) {
       this.enemies.clear();
@@ -552,7 +741,10 @@ export class Game {
     this.scene = new THREE.Scene();
     this.scene.add(this.camera);
     this.mainPass.scene = this.scene;
-    this.world = new World(this.scene, this.renderer, ARENAS[index]);
+    this.world = new World(this.scene, this.renderer, def);
+    this.player.ground = this.world.heightAt;
+    this.camera.far = def.far ?? 240;
+    this.camera.updateProjectionMatrix();
     this.vm.scene.environment = this.scene.environment;
     this.vm.scene.environmentIntensity = 0.9;
     this.effects = new Effects(this.scene);
@@ -563,7 +755,8 @@ export class Game {
     this.robots.onBolt = (o, v) => this.net?.all({ t: 'bolt', o: v3(o), v: v3(v) });
     this.grenadeSys = new Grenades(this.scene, this.audio, this.effects);
     this.grenadeSys.onExplode = (p, owner) => this.onBlast(p, owner, GRENADE_DAMAGE, GRENADE_RADIUS);
-    this.objectives = new Objectives(this.scene, this.world, ARENAS[index]);
+    this.grenadeSys.ground = this.world.heightAt;
+    this.objectives = new Objectives(this.scene, this.world, def);
     this.muzzleLight = new THREE.PointLight(0xffb060, 0, 14, 1.6);
     this.scene.add(this.muzzleLight);
     for (const r of this.remotes.values()) this.scene.add(r.group);
@@ -634,6 +827,10 @@ export class Game {
   }
 
   restart() {
+    if (this.battle) {
+      this.toLobby();
+      return;
+    }
     if (this.coop) {
       if (this.isHost) this.hostStart();
       return;
@@ -693,6 +890,9 @@ export class Game {
   }
 
   quitToMenu() {
+    this.battle?.dispose();
+    this.battle = null;
+    this.battleEndT = 0;
     this.enemies.clear();
     this.robots.clear();
     this.grenadeSys.clear();
@@ -892,6 +1092,7 @@ export class Game {
       if (!this.coop) this.slowT = 0.9;
     }
     if (ev.extracted) {
+      if (this.coop) this.net!.reward(this.arena, this.arena === ARENAS.length - 1);
       this.score += Math.round(1000 * (this.arena + 1) * this.diff.scoreMul);
       this.audio.play('waveClear', { volume: 0.6 });
       if (this.arena === ARENAS.length - 1) {
@@ -909,13 +1110,13 @@ export class Game {
     this.net?.all({ t: 'banner', a, b, c });
   }
 
-  private showBanner(title: string, sub: string, t: number) {
+  showBanner(title: string, sub: string, t: number) {
     this.banner = title;
     this.bannerSub = sub;
     this.bannerT = t;
   }
 
-  private showCallout(s: string) {
+  showCallout(s: string) {
     this.callout = s;
     this.calloutId++;
   }
@@ -965,6 +1166,12 @@ export class Game {
 
     const origin = this.camera.getWorldPosition(new THREE.Vector3());
     const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+    if (def.mode === 'melee') return this.stab(origin, fwd);
+    if (def.mode === 'throw') {
+      this.battle?.throwSpear(origin.clone().addScaledVector(fwd, 0.6), fwd);
+      this.emit(true);
+      return;
+    }
     const right = new THREE.Vector3().crossVectors(fwd, this.camera.up).normalize();
     const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
     const speed01 = Math.min(1, Math.hypot(this.player.vel.x, this.player.vel.z) / PLAYER.sprint);
@@ -979,6 +1186,7 @@ export class Game {
     let anyKill = false;
     let anyHead = false;
     let firstEnd: THREE.Vector3 | null = null;
+    const pvp = new Map<string, number>();
     for (let pI = 0; pI < def.pellets; pI++) {
       const a = Math.random() * Math.PI * 2;
       const r = Math.sqrt(Math.random()) * spread;
@@ -987,12 +1195,10 @@ export class Game {
       let worldC: Collider | null = null;
       const normal = new THREE.Vector3(0, 1, 0);
       let groundHit = false;
-      if (dir.y < -1e-4) {
-        const tg = -origin.y / dir.y;
-        if (tg < worldT) {
-          worldT = tg;
-          groundHit = true;
-        }
+      const tg = this.world.rayGround(origin, dir, worldT);
+      if (tg >= 0 && tg < worldT) {
+        worldT = tg;
+        groundHit = true;
       }
       for (const c of this.world.colliders) {
         if (c.playerOnly) continue;
@@ -1004,9 +1210,34 @@ export class Game {
           groundHit = false;
         }
       }
-      if (groundHit) normal.set(0, 1, 0);
+      if (groundHit) {
+        if (this.arenaDef.terrain) {
+          const gp = origin.clone().addScaledVector(dir, worldT);
+          this.arenaDef.terrain.normal(gp.x, gp.z, normal);
+        } else normal.set(0, 1, 0);
+      }
       const dHit = this.enemies.raycast(origin, dir, worldT);
       const rHit = this.robots.raycast(origin, dir, dHit ? dHit.dist : worldT);
+      if (this.battle) {
+        // other players: the closest body in front of anything else
+        let pHit: { id: string; dist: number; head: boolean } | null = null;
+        const lim = Math.min(worldT, dHit ? dHit.dist : Infinity, rHit ? rHit.dist : Infinity);
+        for (const rp of this.remotes.values()) {
+          const h = rp.raycast(origin, dir, lim);
+          if (h && (!pHit || h.dist < pHit.dist)) pHit = { id: rp.id, ...h };
+        }
+        if (pHit) {
+          const fall = pHit.dist > def.range * 0.4 ? Math.max(0.35, 1 - (pHit.dist - def.range * 0.4) / (def.range * 0.6)) : 1;
+          pvp.set(pHit.id, (pvp.get(pHit.id) ?? 0) + def.damage * (PVP_SCALE[def.id] ?? 1) * fall * (pHit.head ? 1.8 : 1));
+          anyHit = true;
+          anyHead ||= pHit.head;
+          const hp = origin.clone().addScaledVector(dir, pHit.dist);
+          this.effects.sparksAt(hp, 0xff4040, 4);
+          if (pI < 3) this.effects.tracer(muzzle, hp);
+          if (!firstEnd) firstEnd = hp;
+          continue;
+        }
+      }
       const falloff = (dist: number) => (dist > def.range * 0.4 ? Math.max(0.35, 1 - (dist - def.range * 0.4) / (def.range * 0.6)) : 1);
       let endDist = worldT;
       if (rHit) {
@@ -1048,6 +1279,7 @@ export class Game {
       if (pI < 3) this.effects.tracer(muzzle, end);
     }
     if (firstEnd && this.coop) this.net!.all({ t: 'shot', e: v3(firstEnd), w: def.id });
+    for (const [id, dmg] of pvp) this.net!.to(id, { t: 'bhit', dmg: +dmg.toFixed(1), head: anyHead, w: def.id, f: v3(origin) });
     if (anyHit) {
       this.hits++;
       if (anyHead) {
@@ -1056,6 +1288,39 @@ export class Game {
       }
       this.audio.play('hit', { volume: anyKill ? 0.9 : 0.7, rate: anyKill ? 0.8 : 1 });
       this.showHitmarker(anyKill, anyHead);
+    }
+    this.emit(true);
+  }
+
+  /** Knife: a short reach in front of you; from behind it does double. */
+  private stab(origin: THREE.Vector3, fwd: THREE.Vector3) {
+    const def = this.vm.def;
+    let best: { id: string; dist: number; head: boolean } | null = null;
+    for (const rp of this.remotes.values()) {
+      const h = rp.raycast(origin, fwd, def.range) ?? rp.raycast(origin, fwd.clone().setY(fwd.y - 0.25).normalize(), def.range);
+      if (h && (!best || h.dist < best.dist)) best = { id: rp.id, ...h };
+    }
+    if (best) {
+      const rp = this.remotes.get(best.id)!;
+      const facing = new THREE.Vector3(-Math.sin(rp.yaw), 0, -Math.cos(rp.yaw));
+      const toVictim = rp.pos.clone().sub(this.player.pos).setY(0).normalize();
+      const backstab = facing.dot(toVictim) > 0.5;
+      const dmg = def.damage * (backstab ? 2 : 1) * (best.head ? 1.3 : 1);
+      this.net?.to(best.id, { t: 'bhit', dmg, head: best.head, w: 'knife', f: v3(this.player.pos) });
+      this.audio.play('stab', { volume: 0.9 });
+      this.showHitmarker(false, backstab);
+      if (backstab) this.popupText('BACKSTAB');
+      this.hits++;
+    } else {
+      // drones and robots can be knifed too
+      const dHit = this.enemies.raycast(origin, fwd, def.range);
+      const rHit = this.robots.raycast(origin, fwd, def.range);
+      if (dHit && this.isHost) this.enemies.damage(dHit.drone, def.damage, origin.clone().addScaledVector(fwd, dHit.dist));
+      else if (rHit && this.isHost) this.robots.damage(rHit.robot, def.damage, origin.clone().addScaledVector(fwd, rHit.dist), rHit.head);
+      if (dHit || rHit) {
+        this.audio.play('stab', { volume: 0.8 });
+        this.showHitmarker(false, false);
+      }
     }
     this.emit(true);
   }
@@ -1169,6 +1434,22 @@ export class Game {
   private onBlast(p: THREE.Vector3, owner: string, dmg: number, radius: number) {
     const self = new THREE.Vector3(this.player.pos.x, this.player.pos.y + 0.9, this.player.pos.z);
     this.shake = Math.max(this.shake, Math.max(0, 1 - self.distanceTo(p) / 22) * 0.6);
+    if (this.battle) {
+      // battle: every client applies its own blast damage
+      const d = self.distanceTo(p);
+      if (d < radius && !this.dead) {
+        const amount = 75 * (1 - d / radius);
+        const knock = self.clone().sub(p).normalize().multiplyScalar(6 * (1 - d / radius)).setY(3);
+        this.battle.lastWeapon = 'blast';
+        this.invulnT = 0;
+        this.hurt(amount, p, knock, owner && owner !== this.localId ? owner : '');
+      }
+      if (this.isHost) {
+        this.enemies.blast(p, radius, dmg * 0.75);
+        this.robots.blast(p, radius, dmg);
+      }
+      return;
+    }
     if (!this.isHost) return;
     this.creditTo = owner || this.localId;
     this.enemies.blast(p, radius, dmg * 0.75);
@@ -1213,6 +1494,15 @@ export class Game {
   }
 
   private die(force = false) {
+    if (this.battle) {
+      if (this.dead || this.battle.phase === 'over') return;
+      this.vm.scene.visible = false;
+      this.combo = 0;
+      this.battle.onLocalDeath();
+      this.sendState();
+      this.emit(true);
+      return;
+    }
     if (this.coop && !force) {
       // co-op: go down, spectate, respawn if the team survives
       this.dead = true;
@@ -1353,6 +1643,7 @@ export class Game {
       al: this.dead || this.dying || this.state === 'menu' ? 0 : 1,
       it: this.state === 'playing' && this.input.down('KeyE') ? 1 : 0,
       n: this.playerName,
+      lv: this.battle ? this.battle.lives : undefined,
     };
     this.net!.all({ t: 'p', s });
   }
@@ -1423,15 +1714,32 @@ export class Game {
     this.arenaT += dt;
     const inp = this.input;
     const vm = this.vm;
-    const canAct = !this.dying && !this.dead && this.state === 'playing';
+    const b = this.battle;
+    if (b) b.update(dt);
+    if (b && this.battleEndT > 0) {
+      this.battleEndT -= dt;
+      if (this.battleEndT <= 0) {
+        this.finalizeBattle();
+        return;
+      }
+    }
+    const frozen = !!b && b.phase === 'ready';
+    const canAct = !this.dying && !this.dead && this.state === 'playing' && !frozen;
     this.vm.scene.visible = !this.dead;
+    if (frozen && !this.dead && this.state === 'playing') {
+      this.player.look(inp);
+      this.player.update(dt, this.idleInput, this.world.colliders, false);
+    }
     if (canAct) {
       if (inp.pressed.has('Digit1')) vm.switchTo(0);
       if (inp.pressed.has('Digit2')) vm.switchTo(1);
+      if (inp.pressed.has('Digit3')) vm.switchTo(2);
+      if (inp.pressed.has('Digit4')) vm.switchTo(3);
       if (inp.pressed.has('KeyQ') || inp.wheel !== 0) vm.toggle();
       if (inp.pressed.has('KeyG')) this.throwGrenade();
       vm.wantAds = inp.aimHeld;
       this.player.speedMul = THREE.MathUtils.lerp(1, vm.def.adsMoveMul, vm.adsT);
+      if (b?.isWading) this.player.speedMul *= 0.55;
       const fovRatio = this.camera.fov / this.baseFov;
       const sens = this.player.sensitivity;
       this.player.sensitivity = sens * fovRatio;
@@ -1440,7 +1748,7 @@ export class Game {
       this.player.update(dt, inp, this.world.colliders, inp.crouchHeld);
       if (inp.reloadPressed && vm.startReload()) this.emit(true);
       this.fire(inp.firePressed, inp.fireHeld);
-    } else if (!this.dead) {
+    } else if (!this.dead && !frozen) {
       vm.wantAds = false;
       this.player.update(dt, this.idleInput, this.world.colliders, false);
     }
@@ -1450,7 +1758,7 @@ export class Game {
         const dir = this.camera.getWorldDirection(new THREE.Vector3());
         const origin = this.camera.getWorldPosition(new THREE.Vector3()).addScaledVector(dir, 0.5).add(new THREE.Vector3(0, -0.1, 0));
         const vel = Grenades.throwVelocity(dir, this.player.vel);
-        if (this.isHost) {
+        if (this.isHost || this.battle) {
           this.grenadeSys.throw(origin, vel, false, this.localId);
           this.net?.all({ t: 'nade', o: v3(origin), v: v3(vel), owner: this.localId });
         } else {
@@ -1489,7 +1797,9 @@ export class Game {
     // co-op respawn
     if (this.dead) {
       this.respawnT -= dt;
-      if (this.respawnT <= 0) {
+      if (b) {
+        if (this.respawnT <= 0 && b.lives > 0 && b.phase === 'fight') b.respawn();
+      } else if (this.respawnT <= 0) {
         this.dead = false;
         this.player.reset(this.world.playerStart.clone().add(this.spawnOffset()), this.world.playerYaw);
         this.player.health = PLAYER.maxHealth;
@@ -1501,7 +1811,9 @@ export class Game {
 
     for (const r of this.remotes.values()) r.update(dt, this.time);
 
-    if (this.isHost) {
+    if (b) {
+      // battle: no enemy waves in the daytime (night raiders arrive in a later update)
+    } else if (this.isHost) {
       if (!this.dying && !this.debug.freezeEnemies && !this.debug.freezeWaves) this.updatePressure(dt);
       if (!this.dying && !this.debug.freezeWaves) this.updateObjective(dt);
       if (this.state !== 'playing' && this.state !== 'paused') return;
@@ -1523,7 +1835,7 @@ export class Game {
       this.robots.updatePuppets(dt, this.time, this.world.colliders);
     }
     this.grenadeSys.update(dt, this.world.colliders, this.time);
-    this.updatePickups(dt);
+    if (!b) this.updatePickups(dt);
 
     if (this.coop) {
       this.netT -= dt;
@@ -1682,9 +1994,11 @@ export class Game {
   hudState(): HudState {
     const acc = this.shots > 0 ? this.hits / this.shots : 0;
     const def = this.vm.def;
-    const a = ARENAS[this.arena];
+    const a = this.arenaDef;
     const o = this.objectives;
-    const prompt = this.dead || this.state !== 'playing' ? null : o.prompt(this.player.pos);
+    const bp = this.battle && this.state === 'playing' ? this.battle.prompt() : '';
+    const prompt = this.battle ? (bp ? { text: bp, progress: 0 } : null) : this.dead || this.state !== 'playing' ? null : o.prompt(this.player.pos);
+    const net = this.net;
     const team: TeamMember[] = [];
     if (this.coop) {
       team.push({ id: this.localId, name: this.playerName, hp: Math.ceil(this.player.health), alive: !this.dead, kills: this.teamKills.get(this.localId) ?? this.kills, you: true, host: this.isHost });
@@ -1754,10 +2068,34 @@ export class Game {
       respawnIn: Math.max(0, Math.ceil(this.respawnT)),
       spectating: this.dead ? ([...this.remotes.values()].find((r) => r.alive)?.name ?? '') : '',
       quality: settings.quality,
+      battle: this.battle ? this.battle.hud() : null,
+      account: net?.account ?? null,
+      roomMode: net?.mode ?? 'mission',
+      roomField: net?.field ?? 'ember',
+      roomPlayers: net?.inRoom ? net.players.map((p) => ({ id: p.id, name: p.name, coins: p.coins ?? 0, stake: p.stake ?? 0, host: p.id === net.hostId, you: p.id === net.id })) : [],
+      reserve: this.vm.infinite || !this.vm.isGun ? -1 : this.vm.reserve[this.vm.id],
+      slotKeys: this.vm.slots.map((_, i) => String(i + 1)),
+      coinMsg: this.coinMsg,
+      coinMsgId: this.coinMsgId,
     };
   }
 
-  private emit(force = false) {
+  // ---------------------------------------------------------------- accounts & room settings (co-op lobby)
+  async login(name: string, pin: string) {
+    this.ensureNet();
+    this.setName(name);
+    await this.net!.login(this.playerName, pin);
+    this.emit(true);
+  }
+  setRoomMode(mode: 'mission' | 'battle', fieldId?: string) {
+    if (!this.net?.inRoom || !this.isHost) return;
+    this.net.setMode(mode, fieldId ?? this.net.field);
+  }
+  setStake(n: number) {
+    this.net?.stake(n);
+  }
+
+  emit(force = false) {
     const s = this.hudState();
     const key = JSON.stringify(s);
     if (!force && key === this.lastHud) return;

@@ -158,7 +158,7 @@ export class Objectives {
     return this.progress.filter((v) => v >= 1).length;
   }
   get total() {
-    return this.def.type === 'hold' ? 1 : this.def.points.length;
+    return this.def.type === 'hold' ? 1 : Math.max(1, this.def.points.length);
   }
 
   private near(pos: THREE.Vector3, p: THREE.Vector3, r: number, dy: number) {
@@ -166,6 +166,7 @@ export class Objectives {
   }
 
   update(dt: number, players: ObjPlayer[]): ObjEvents {
+    if (this.def.type === 'none') return {};
     const ev: ObjEvents = {};
     const alive = players.filter((p) => p.alive);
     if (this.phase === 'objective') {
@@ -229,6 +230,7 @@ export class Objectives {
   // ---------------------------------------------------------------- HUD helpers
   /** What to show the local player. */
   prompt(pos: THREE.Vector3): { text: string; progress: number } | null {
+    if (this.def.type === 'none') return null;
     const d = this.def;
     if (this.phase === 'extract') {
       if (this.near(pos, this.extraction, EXTRACT_RADIUS, 3)) return { text: 'EXTRACTING… everyone into the zone', progress: this.extractT / EXTRACT_TIME };
@@ -245,6 +247,7 @@ export class Objectives {
   }
 
   markers(): { pos: THREE.Vector3; kind: 'obj' | 'extract'; label: string }[] {
+    if (this.def.type === 'none') return [];
     if (this.phase === 'extract') return [{ pos: this.extraction.clone().setY(this.extraction.y + 2), kind: 'extract', label: 'EXTRACT' }];
     if (this.phase !== 'objective') return [];
     const d = this.def;
