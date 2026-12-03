@@ -279,3 +279,26 @@ kbd { font-family: var(--font); font-size: 13px; color: var(--ink); border: 1px 
 .lobby-row button { padding: 8px 12px; }
 .pot { margin-top: 12px; font-size: 13px; color: #b8c1cc; letter-spacing: 0.06em; }
 .pot b { color: var(--amber); font-size: 18px; }
+
+/* ---------- battle stage 2: build phase and maps ---------- */
+.buildpanel { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); width: min(980px, 94vw); padding: 10px 12px; background: rgba(8,10,14,0.78); border: 1px solid rgba(255,178,26,0.35); }
+.bp-head { display: flex; justify-content: space-between; font-size: 13px; letter-spacing: 0.14em; color: #b8c1cc; margin-bottom: 8px; }
+.bp-head b { color: var(--amber); font-size: 18px; margin-left: 4px; }
+.bp-items { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.bp-item { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 4px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); font-size: 12px; text-align: center; }
+.bp-item kbd { font-size: 11px; }
+.bp-item .price { color: var(--amber); font-weight: 800; }
+.bp-item.sel { border-color: var(--amber); background: rgba(255,178,26,0.15); }
+.bp-item.poor { opacity: 0.4; }
+.bp-foot { margin-top: 8px; font-size: 12px; color: #a8b2be; text-align: center; }
+.bp-msg { margin-top: 4px; font-size: 13px; color: #ffcf6a; text-align: center; font-weight: 700; }
+.mapwrap { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.92); opacity: 0; pointer-events: none; transition: opacity 0.12s, transform 0.12s; z-index: 20; padding: 8px; background: rgba(8,10,14,0.82); border: 1px solid rgba(255,255,255,0.18); }
+.mapwrap.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.mapwrap.radar { border-color: rgba(95,208,255,0.7); box-shadow: 0 0 30px rgba(95,208,255,0.25); }
+.mapwrap.traps { border-color: rgba(255,64,80,0.8); box-shadow: 0 0 30px rgba(255,64,80,0.25); }
+.mapwrap.radar { opacity: 0; }
+.mapwrap.show.radar { opacity: 0.92; }
+.mapwrap canvas { display: block; width: min(62vh, 520px); height: min(62vh, 520px); image-rendering: auto; }
+.map-title { font-size: 12px; letter-spacing: 0.18em; color: #d7dde4; margin-bottom: 6px; text-align: center; font-weight: 700; }
+.radar-in { position: fixed; top: 152px; left: 28px; font-size: 11px; letter-spacing: 0.16em; color: #8fd8ff; }
+.stuck { position: fixed; top: 38%; left: 50%; transform: translateX(-50%); padding: 8px 16px; background: rgba(60,10,10,0.7); color: #ff8a8a; font-weight: 800; letter-spacing: 0.14em; }

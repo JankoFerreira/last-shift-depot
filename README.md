@@ -51,6 +51,22 @@ Last one standing, with a wager.
   - **Ember Island:** large, 320 m, with a river, a lake island, boats, two mountains, watchtowers and a volcano with a lava crater.
   - **Outskirts Farm:** small, for quick matches.
 - Each player sets a **stake** from 0 to all their coins. Starting the match holds the stakes on the server, and the winner takes the whole pot.
+- **Build phase (30 s):** walk around and spend coins on traps and cover. Nobody else sees what you place, and other players are hidden while you build.
+
+  | Key | Item | Coins | What it does |
+  | --- | --- | --- | --- |
+  | 1 | Landmine | 15 | Buried; blows up whoever steps on it, you included |
+  | 2 | Tripwire | 10 | 5 m wire with a grenade; jump over it to stay safe |
+  | 3 | Bear trap | 12 | 35 damage and stuck for 3 seconds |
+  | 4 | Spike pit | 12 | 50 damage and slowed |
+  | 5 | Barricade | 8 | 4 m wooden wall |
+  | 6 | Hideout | 25 | Small hut with a door and a window slit |
+  | 7 | Sniper tower | 35 | 5 m platform with stairs |
+  | 8 | Private stash | 30 | A crate only you can see: rifle, ammo and a medkit |
+
+  Click places, R rotates, Z undoes (refunds) and Q puts it away. You can place up to 10 things. The server checks every purchase, and traps can't go right next to the loot centre.
+- **Trap map:** when building ends, everyone goes back to their start point. A map flashes for about one second showing every trap on the field, so remember what you can. In the world, enemy traps stay hidden until you're right on top of them.
+- **Radar:** every 30 seconds a radar map shows where everyone is. Hold **M** for your own map (you, your traps and the buildings).
 - Everyone starts on the edge of the field with a **pistol and 7 rounds** and nothing spare. The good gear is at the **centre**: rifles, shotguns, SMGs, a marksman rifle, knives, spears, grenades and ammo. More is hidden around the map (watchtowers, the island shack, boats, cabins).
 - **E** picks things up. **1–4** switch weapons.
   - The **knife** does double damage from behind.
@@ -66,7 +82,6 @@ Last one standing, with a wager.
 The server keeps the accounts and wagers in `data/accounts.json` (folder set by `DATA_DIR`). PINs are stored as salted scrypt hashes. Five wrong PINs lock sign-in for a minute.
 
 **Coming next:**
-- The 30-second trap and build phase with the coin shop, and the 1-second trap map.
 - Day and night, with drones and robots at night.
 - The volcano erupting at 12 minutes.
 
@@ -80,6 +95,7 @@ The server keeps the accounts and wagers in `data/accounts.json` (folder set by 
 | Right click | Aim down sights (scope on the marksman rifle) |
 | E | Hold to repair a generator; pick up loot in battle |
 | 3 / 4 | Knife / spear (battle) |
+| M (hold) | Battle map |
 | Space | Jump |
 | Shift | Sprint |
 | C | Crouch (hold). Sprint + C = slide |

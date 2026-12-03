@@ -81,8 +81,38 @@ try {
   await until(B, () => window.__lastShift.net.account.coins === 0);
   check('Starting the battle holds the stakes on the server', true, 'A 100→60, B 100→0');
   check('Both players start with only a pistol and 7 rounds', (await st(B, () => window.__lastShift.vm.slots.join(',') + ':' + window.__lastShift.vm.ammo.pistol + '/' + window.__lastShift.vm.reserve.pistol)) === 'pistol:7/0');
-  check('Players are frozen during the countdown', (await st(A, () => window.__lastShift.battle.phase)) === 'ready');
-  await A.screenshot({ path: `${SHOTS}/battle-02-ready.png` });
+  // ---------------------------------------------------------------- build phase (stage 2)
+  check('The match opens with the 30-second build phase', (await st(A, () => window.__lastShift.battle.phase)) === 'build' && (await A.locator('[data-testid=build]').count()) === 1);
+  await A.keyboard.press('Digit1');
+  await sleep(400);
+  check('Number keys pick an item from the shop', (await st(A, () => window.__lastShift.battle.shopSel)) === 'mine');
+  await st(A, () => window.__lastShift.battle.placeItem('mine', -10, 26, 0));
+  await st(A, () => window.__lastShift.battle.placeItem('wall', -14, 18, 1));
+  await until(A, () => window.__lastShift.battle.placeables.list.length === 2);
+  await until(A, () => window.__lastShift.net.account.coins === 37);
+  check('Buying a landmine and a barricade takes the coins on the server', true, '60 − 15 − 8 = 37');
+  await st(A, () => window.__lastShift.battle.placeItem('bear', -6, 30, 0));
+  await until(A, () => window.__lastShift.battle.placeables.list.length === 3);
+  await A.keyboard.press('KeyZ');
+  await until(A, () => window.__lastShift.battle.placeables.list.length === 2 && window.__lastShift.net.account.coins === 37);
+  check('Z undoes the last placement and refunds it', true);
+  const poorB = await st(B, () => window.__lastShift.battle.placeItem('mine', 10, 20, 0).then(() => window.__lastShift.battle.shopMsg));
+  check('You can’t buy what you can’t afford (B staked everything)', /coins/i.test(poorB), poorB);
+  check('Nobody sees what others place during the build phase', (await st(B, () => window.__lastShift.battle.placeables.list.length)) === 0);
+  check('Other players are invisible while building', (await st(B, () => [...window.__lastShift.remotes.values()].every((r) => r.hidden))) === true);
+  await A.screenshot({ path: `${SHOTS}/battle-02-build.png` });
+  const wallsBefore = await st(B, () => window.__lastShift.world.colliders.length);
+  await st(A, () => (window.__lastShift.battle.buildT = 0));
+  await st(B, () => (window.__lastShift.battle.buildT = 0));
+  await until(B, () => window.__lastShift.battle.placeables.list.length === 2, null, 30000);
+  check('When building ends everyone gets everyone’s placements', true);
+  check('Barricades become solid for everyone', (await st(B, () => window.__lastShift.world.colliders.length)) > wallsBefore);
+  check('Enemy traps stay hidden in the world', (await st(B, () => window.__lastShift.battle.placeables.list.find((p) => p.item === 'mine').group.visible)) === false);
+  await until(B, () => window.__lastShift.battle.mapMode === 'traps', null, 30000);
+  check('The trap map flashes for everyone before the fight', (await B.locator('[data-testid=map]').getAttribute('data-mode')) === 'traps');
+  await B.screenshot({ path: `${SHOTS}/battle-03-trapmap.png` });
+  await until(A, () => window.__lastShift.battle.phase === 'ready', null, 30000);
+  check('Then the countdown: players frozen at their start points', true);
   await st(A, () => (window.__lastShift.battle.readyT = 0));
   await st(B, () => (window.__lastShift.battle.readyT = 0));
   await until(A, () => window.__lastShift.battle.phase === 'fight');
@@ -205,6 +235,23 @@ try {
   await until(A, () => window.__lastShift.battle.loot.items.some((i) => i.kind === 'spear' && i.dynamic && i.alive), null, 20000);
   check('The spear lands as a pickup anyone can grab', true);
 
+  // ---------------------------------------------------------------- radar and traps
+  await st(A, () => (window.__lastShift.battle.radarT = 0.05));
+  await until(A, () => window.__lastShift.battle.mapMode === 'radar', null, 20000);
+  await sleep(300);
+  check('Radar sweep shows everyone on the map every 30 seconds', (await A.locator('[data-testid=map]').getAttribute('data-mode')) === 'radar');
+  await A.screenshot({ path: `${SHOTS}/battle-06-radar.png` });
+  await st(B, () => {
+    const g = window.__lastShift;
+    g.invulnT = 0;
+    g.player.health = 100;
+    g.player.pos.set(-10, g.world.heightAt(-10, 26), 26);
+    g.player.vel.set(0, 0, 0);
+  });
+  await until(B, () => window.__lastShift.player.health < 100, null, 20000);
+  await until(A, () => !window.__lastShift.battle.placeables.list.find((p) => p.item === 'mine').alive, null, 20000);
+  check('Stepping on a landmine blows it up (and it’s gone for everyone)', true, `B health → ${await st(B, () => Math.round(window.__lastShift.player.health))}`);
+
   // ---------------------------------------------------------------- last life → winner → payout
   await st(B, (a) => {
     const g = window.__lastShift;
@@ -214,8 +261,8 @@ try {
   await until(B, () => window.__lastShift.battle.eliminated);
   await until(A, () => window.__lastShift.battle.phase === 'over');
   check('Losing the last life eliminates you and ends a 2-player match', true);
-  await until(A, () => window.__lastShift.net.account.coins === 200, null, 15000);
-  check('The winner gets the whole pot from the server', true, 'A 60 + 140 = 200');
+  await until(A, () => window.__lastShift.net.account.coins === 177, null, 15000);
+  check('The winner gets the whole pot from the server', true, 'A 37 left after the shop + 140 pot = 177');
   check('The loser keeps nothing they staked', (await coins(B)) === 0);
   await until(A, () => window.__lastShift.state === 'victory', null, 90000);
   await until(B, () => window.__lastShift.state === 'gameover', null, 90000);
@@ -234,7 +281,7 @@ try {
   const C = await open();
   await signIn(C, NA.toLowerCase(), '1234');
   await C.waitForSelector('[data-testid=coins]');
-  check('Coins are saved on the server (sign in again, any letter case)', (await coins(C)) === 200);
+  check('Coins are saved on the server (sign in again, any letter case)', (await coins(C)) === 177);
   await C.context().close();
 } catch (e) {
   check('Battle test completed without exceptions', false, String(e).slice(0, 500));

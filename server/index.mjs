@@ -19,6 +19,10 @@ const START_COINS = 100;
 // coins for extracting from each mission arena, and for finishing the mission
 const MISSION_REWARD = [15, 25, 35, 45];
 const VICTORY_BONUS = 30;
+// battle shop prices (same table as src/game/battle/shop.ts) and how long the build phase lasts
+const SHOP_PRICES = { mine: 15, wire: 10, bear: 12, spikes: 12, wall: 8, shelter: 25, tower: 35, stash: 30 };
+const MAX_PLACED = 10;
+const BUILD_WINDOW = 45000; // 30 s build phase plus loading time
 
 // ---------------------------------------------------------------- accounts
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -271,7 +275,7 @@ wss.on('connection', (ws) => {
             }
             p.stake = 0;
           }
-          room.match = { stakes, pot, active: true, players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
+          room.match = { stakes, pot, active: true, buildUntil: now + BUILD_WINDOW, bought: new Map(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
           for (const p of room.players.values()) pushAccount(p);
         }
       } else if (!v && room.started && room.match?.active) {
@@ -279,6 +283,34 @@ wss.on('connection', (ws) => {
       }
       room.started = v;
       broadcast(room, roomInfo(room));
+      return;
+    }
+    if (m.t === 'buy') {
+      // battle shop: only during the build phase, only what you can afford
+      const match = room.match;
+      const reply = (ok, error) => send(ws, { t: 'bought', rid: m.rid, ok, error, item: m.item });
+      const price = SHOP_PRICES[m.item];
+      if (room.mode !== 'battle' || !match?.active || !price) return reply(false, 'The shop is closed');
+      if (now > match.buildUntil) return reply(false, 'Build time is over');
+      const n = match.bought.get(client.id) || 0;
+      if (n >= MAX_PLACED) return reply(false, `You can place ${MAX_PLACED} things`);
+      if ((accounts[client.account]?.coins ?? 0) < price) return reply(false, 'Not enough coins');
+      addCoins(client.account, -price);
+      match.bought.set(client.id, n + 1);
+      reply(true);
+      pushAccount(client);
+      return;
+    }
+    if (m.t === 'unbuy') {
+      // undo during the build phase gives the coins back
+      const match = room.match;
+      const price = SHOP_PRICES[m.item];
+      if (room.mode !== 'battle' || !match?.active || !price || now > match.buildUntil) return;
+      const n = match.bought.get(client.id) || 0;
+      if (n <= 0) return;
+      match.bought.set(client.id, n - 1);
+      addCoins(client.account, price);
+      pushAccount(client);
       return;
     }
     if (m.t === 'winner') {

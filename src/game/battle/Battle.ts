@@ -6,11 +6,19 @@ import { PLAYER } from '../Player';
 import { Loot, LootNet, lootLabel } from './Loot';
 import type { FieldDef, LootKind } from './fields';
 import { emberEnv, updateEmber } from './emberIsland';
+import { Placeables, Placed, PlacedNet } from './Placeables';
+import { MapView, MapPlayer } from './MapView';
+import { BUILD_TIME, MAX_PLACED, SHOP, SHOP_BY_ID, ShopId } from './shop';
 
 export const LIVES = 3;
 const READY_TIME = 5;
 const RESPAWN_TIME = 4;
 const MAX_GRENADES = 4;
+const REVEAL_GATHER = 1.4; // wait for everyone's placements to arrive
+const REVEAL_MAP = 1.2; // the trap map flash
+const RADAR_EVERY = 30;
+const RADAR_SHOW = 3;
+const TRAP_BLAST: Partial<Record<ShopId, { r: number; dmg: number }>> = { mine: { r: 4.5, dmg: 95 }, wire: { r: 3.8, dmg: 75 } };
 
 type V3 = [number, number, number];
 const v3 = (v: THREE.Vector3): V3 => [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)];
@@ -24,9 +32,24 @@ interface Spear {
   hit: Set<string>;
 }
 
+export interface BuildHud {
+  timeLeft: number;
+  coins: number;
+  sel: ShopId | null;
+  rot: number;
+  msg: string;
+  placed: number;
+  max: number;
+  items: { id: ShopId; name: string; price: number; blurb: string; key: string }[];
+}
+
 export interface BattleHud {
   field: string;
-  phase: 'ready' | 'fight' | 'over';
+  phase: 'build' | 'reveal' | 'ready' | 'fight' | 'over';
+  build: BuildHud | null;
+  map: '' | 'traps' | 'radar' | 'self';
+  radarIn: number;
+  stuck: number;
   readyIn: number;
   lives: number;
   maxLives: number;
@@ -52,8 +75,26 @@ export interface BattleHud {
  */
 export class Battle {
   loot: Loot;
-  phase: 'ready' | 'fight' | 'over' = 'ready';
+  phase: 'build' | 'reveal' | 'ready' | 'fight' | 'over' = 'build';
   readyT = READY_TIME;
+  buildT = BUILD_TIME;
+  revealT = 0;
+  placeables: Placeables;
+  mapView: MapView;
+  mapMode: '' | 'traps' | 'radar' | 'self' = '';
+  private mapT = 0;
+  private radarT = RADAR_EVERY;
+  shopSel: ShopId | null = null;
+  shopRot = 0;
+  shopMsg = '';
+  private shopMsgT = 0;
+  private buying = false;
+  private seq = 0;
+  private myOrder: string[] = []; // my placements, newest last (for undo)
+  private target: { x: number; z: number; ok: boolean } | null = null;
+  rootT = 0;
+  slowT = 0;
+  spawnPos = new THREE.Vector3();
   matchT = 0;
   lives = LIVES;
   eliminated = false;
@@ -82,6 +123,9 @@ export class Battle {
   ) {
     this.pot = pot;
     this.loot = new Loot(g.scene, g.world, field.loot);
+    this.placeables = new Placeables(g.scene, g.world, g.localId);
+    this.mapView = new MapView(g.world);
+    this.spawnPos.copy(g.player.pos);
     for (const r of g.remotes.values()) {
       r.lives = LIVES;
       r.battle = true;
@@ -114,10 +158,24 @@ export class Battle {
   update(dt: number) {
     const g = this.g;
     this.matchT += dt;
+    if (this.phase === 'build') {
+      this.buildT -= dt;
+      this.updateBuild();
+      if (this.buildT <= 0) this.endBuild();
+    } else if (this.phase === 'reveal') {
+      this.revealT -= dt;
+      if (this.revealT <= REVEAL_MAP && this.mapMode !== 'traps') this.showMap('traps', REVEAL_MAP);
+      if (this.revealT <= 0) {
+        this.phase = 'ready';
+        this.readyT = READY_TIME;
+      }
+    }
+    this.hideOthers(this.phase === 'build' || this.phase === 'reveal');
     if (this.phase === 'ready') {
       this.readyT -= dt;
       if (this.readyT <= 0) {
         this.phase = 'fight';
+        this.radarT = RADAR_EVERY;
         g.showBanner('GO', 'Grab what you can. Last one standing takes the pot.', 2);
         g.audio.play('waveStart', { volume: 0.5 });
       }
@@ -139,16 +197,48 @@ export class Battle {
     if (wading && !this.wading) g.audio.play('splash', { volume: 0.5 });
     this.wading = wading;
 
-    // pick up with E
-    if (!g.dead && this.phase !== 'over' && g.input.pressed.has('KeyE')) {
+    // pick up with E (not while building)
+    if (!g.dead && (this.phase === 'fight' || this.phase === 'ready') && g.input.pressed.has('KeyE')) {
       const it = this.loot.nearest(p);
-      if (it && this.wants(it.kind)) {
+      if (it && it.private) {
+        if (this.wants(it.kind)) {
+          this.loot.take(it.id);
+          this.apply(it.kind, it.weapon);
+        }
+      } else if (it && this.wants(it.kind)) {
         if (g.isHost) this.grant(this.me, it.id);
         else g.net!.host({ t: 'take', id: it.id });
       }
     }
 
     this.updateSpears(dt);
+
+    // traps: anyone can set them off, their owner included
+    this.placeables.update(g.camera.position, false);
+    this.rootT = Math.max(0, this.rootT - dt);
+    this.slowT = Math.max(0, this.slowT - dt);
+    if (this.phase === 'fight' && !g.dead && !g.dying) {
+      const t = this.placeables.triggered(p);
+      if (t) {
+        g.net?.all({ t: 'trap', id: t.id });
+        this.springTrap(t, this.me);
+      }
+      // radar sweep: everyone's position on the map every 30 seconds
+      this.radarT -= dt;
+      if (this.radarT <= 0) {
+        this.radarT = RADAR_EVERY;
+        this.showMap('radar', RADAR_SHOW);
+        g.audio.play('alarm', { volume: 0.35 });
+      }
+    }
+    // maps
+    if (this.mapT > 0) {
+      this.mapT -= dt;
+      if (this.mapT <= 0) this.mapMode = '';
+    }
+    if (this.mapT <= 0) this.mapMode = g.input.down('KeyM') && this.phase !== 'over' ? 'self' : '';
+    if (this.mapMode) this.drawMap();
+    if (this.shopMsgT > 0 && (this.shopMsgT -= dt) <= 0) this.shopMsg = '';
 
     if (g.isHost) {
       const back = this.loot.tick(dt);
@@ -171,7 +261,8 @@ export class Battle {
   }
 
   prompt() {
-    if (this.g.dead || this.phase === 'over') return '';
+    if (this.phase === 'build') return this.buildPrompt();
+    if (this.g.dead || this.phase === 'over' || this.phase === 'reveal') return '';
     const it = this.loot.nearest(this.g.player.pos);
     if (!it) return '';
     if (!this.wants(it.kind)) return it.kind === 'medkit' ? 'Health full' : `${lootLabel(it)} (full)`;
@@ -316,10 +407,11 @@ export class Battle {
     const r = g.remotes.get(id);
     if (r) r.lives = lives;
     const victim = this.nameOf(id);
-    const how = w === 'lava' ? 'fell into the lava' : w === 'blast' ? 'was blown up' : '';
+    const how = w === 'lava' ? 'fell into the lava' : w === 'blast' ? 'was blown up' : SHOP_BY_ID[w as ShopId] ? `walked into their own ${SHOP_BY_ID[w as ShopId].name.toLowerCase()}` : '';
     if (by && by !== id) {
       const killer = this.nameOf(by);
-      this.log(`${killer} ▸ ${victim}${w && WEAPONS[w as WeaponId] ? ` (${WEAPONS[w as WeaponId].name})` : ''}`);
+      const wname = WEAPONS[w as WeaponId]?.name ?? SHOP_BY_ID[w as ShopId]?.name ?? (w === 'blast' ? 'blast' : '');
+      this.log(`${killer} ▸ ${victim}${wname ? ` (${wname})` : ''}`);
       if (by === this.me) {
         this.kills++;
         g.kills++;
@@ -404,6 +496,14 @@ export class Battle {
       case 'bend':
         this.end(d.winner as string, d.name as string);
         break;
+      case 'placed':
+        for (const n of (d.list as PlacedNet[]) || []) if (n.o === from) this.placeables.add(n);
+        break;
+      case 'trap': {
+        const t = this.placeables.list.find((q) => q.id === d.id);
+        if (t) this.springTrap(t, from);
+        break;
+      }
     }
   }
 
@@ -438,12 +538,200 @@ export class Battle {
     g.endBattleSoon(winner === this.me);
   }
 
+  // ---------------------------------------------------------------- build phase
+  private updateBuild() {
+    const g = this.g;
+    const inp = g.input;
+    for (let i = 0; i < SHOP.length; i++) {
+      if (inp.pressed.has(`Digit${i + 1}`)) this.shopSel = this.shopSel === SHOP[i].id ? null : SHOP[i].id;
+    }
+    if (inp.pressed.has('KeyR')) this.shopRot = (this.shopRot + 1) % 4;
+    if (inp.pressed.has('KeyQ') || inp.pressed.has('Escape')) this.shopSel = null;
+    if (inp.pressed.has('KeyZ')) this.undo();
+    const sel = this.shopSel;
+    this.target = null;
+    if (sel && !g.dead) {
+      const o = g.camera.getWorldPosition(new THREE.Vector3());
+      const d = g.camera.getWorldDirection(new THREE.Vector3());
+      const t = g.world.rayGround(o, d, 16);
+      if (t >= 0) {
+        const x = Math.round((o.x + d.x * t) * 2) / 2;
+        const z = Math.round((o.z + d.z * t) * 2) / 2;
+        const coins = g.net?.account?.coins ?? 0;
+        let why = this.placeables.check(sel, x, z, this.shopRot, this.field.centre, g.player.pos, coins >= SHOP_BY_ID[sel].price ? 1 : 0);
+        if (!why && this.myOrder.length >= MAX_PLACED) why = `You can place ${MAX_PLACED} things`;
+        this.target = { x, z, ok: !why };
+        if (why) this.shopMsg = why;
+        else if (this.shopMsgT <= 0) this.shopMsg = '';
+        if (inp.firePressed && !this.buying) {
+          if (why) {
+            this.flashMsg(why);
+            g.audio.play('dry', { volume: 0.5 });
+          } else this.placeItem(sel, x, z, this.shopRot);
+        }
+      }
+    }
+    this.placeables.showGhost(this.target ? sel : null, this.target?.x ?? 0, this.target?.z ?? 0, this.shopRot, !!this.target?.ok);
+  }
+
+  private flashMsg(m: string) {
+    this.shopMsg = m;
+    this.shopMsgT = 2;
+  }
+
+  private async placeItem(item: ShopId, x: number, z: number, rot: number) {
+    const g = this.g;
+    this.buying = true;
+    const err = g.net ? await g.net.buy(item) : '';
+    this.buying = false;
+    if (err) {
+      this.flashMsg(err);
+      return;
+    }
+    if (this.phase !== 'build') return;
+    const n: PlacedNet = { id: `${this.me}-${++this.seq}`, o: this.me, i: item, x, z, r: rot };
+    const p = this.placeables.add(n);
+    if (!p) return;
+    this.myOrder.push(n.id);
+    g.audio.play(SHOP_BY_ID[item].kind === 'build' ? 'land' : 'switch', { volume: 0.6 });
+    if (item === 'stash') this.fillStash(p);
+    this.flashMsg(`${SHOP_BY_ID[item].name} placed · Z to undo`);
+  }
+
+  /** Private stash: a rifle, ammo and a medkit only you can see and take. */
+  private fillStash(p: Placed) {
+    const items: [LootKind, WeaponId | undefined, number, number][] = [
+      ['gun', 'rifle', 0, 0],
+      ['ammo', undefined, 0.9, 0.3],
+      ['medkit', undefined, -0.9, 0.3],
+    ];
+    items.forEach(([k, w, dx, dz], i) => {
+      const it = this.loot.add(-1000 - this.seq * 10 - i, k, w, new THREE.Vector3(p.x + dx, p.y, p.z + dz + 0.9), 0, false);
+      it.private = p.id;
+    });
+  }
+
+  private undo() {
+    const id = this.myOrder.pop();
+    if (!id) return;
+    const p = this.placeables.list.find((q) => q.id === id);
+    if (!p) return;
+    if (p.item === 'stash') for (const it of [...this.loot.items]) if (it.private === id) this.loot.remove(it.id);
+    this.placeables.undo(id);
+    this.g.net?.unbuy(p.item);
+    this.flashMsg(`${SHOP_BY_ID[p.item].name} removed, coins back`);
+  }
+
+  private buildPrompt() {
+    if (!this.shopSel) return 'Pick something to build with 1–8 · M shows the map';
+    const it = SHOP_BY_ID[this.shopSel];
+    if (!this.target) return `${it.name}: aim at the ground`;
+    return this.target.ok ? `Click to place ${it.name} (${it.price}) · R rotates` : this.shopMsg || 'Can’t place that here';
+  }
+
+  /** Build time is up: tell everyone what you placed and go back to your start point. */
+  private endBuild() {
+    const g = this.g;
+    this.shopSel = null;
+    this.placeables.showGhost(null, 0, 0, 0, false);
+    g.net?.all({ t: 'placed', list: this.placeables.ofOwner(this.me) });
+    g.player.reset(this.spawnPos.clone(), Math.atan2(this.spawnPos.x - this.field.centre.x, this.spawnPos.z - this.field.centre.z));
+    this.phase = 'reveal';
+    this.revealT = REVEAL_GATHER + REVEAL_MAP;
+    g.showBanner('BUILD TIME OVER', 'Watch the map: every trap shows for one second', 2.4);
+  }
+
+  private hideOthers(on: boolean) {
+    for (const r of this.g.remotes.values()) r.hidden = on;
+  }
+
+  // ---------------------------------------------------------------- traps
+  /** A trap went off (victim is whoever stepped in it). */
+  private springTrap(t: Placed, victim: string) {
+    const g = this.g;
+    if (!this.placeables.remove(t.id)) return;
+    const owner = t.owner === this.me ? '' : t.owner;
+    const blast = TRAP_BLAST[t.item];
+    const at = this.placeables.blastPoint(t);
+    if (blast) {
+      g.grenadeSys.explode(at, true);
+      const me = g.player.pos.clone().setY(g.player.pos.y + 0.9);
+      const d = me.distanceTo(at);
+      if (d < blast.r && !g.dead && this.phase === 'fight') {
+        this.lastWeapon = t.item as never;
+        const knock = me.clone().sub(at).normalize().multiplyScalar(6 * (1 - d / blast.r)).setY(3.5);
+        g.invulnT = 0;
+        g.hurt(blast.dmg * (1 - (d / blast.r) * 0.7), at, knock, owner);
+      }
+    } else {
+      g.audio.play(t.item === 'bear' ? 'clang' : 'stab', { pos: at, volume: 0.9 });
+      if (victim === this.me && !g.dead) {
+        this.lastWeapon = t.item as never;
+        g.invulnT = 0;
+        if (t.item === 'bear') {
+          this.rootT = 3;
+          g.hurt(35, at, new THREE.Vector3(), owner);
+          g.popupText('BEAR TRAP!');
+        } else {
+          this.slowT = 2.5;
+          g.hurt(50, at, new THREE.Vector3(), owner);
+          g.popupText('SPIKE PIT!');
+        }
+      }
+    }
+    if (victim !== this.me && t.owner === this.me) g.popupText(`${this.nameOf(victim).toUpperCase()} HIT YOUR ${SHOP_BY_ID[t.item].name.toUpperCase()}`);
+  }
+
+  /** Movement multiplier from traps: stuck in a bear trap or slowed by spikes. */
+  get moveMul() {
+    return this.rootT > 0 ? 0 : this.slowT > 0 ? 0.4 : 1;
+  }
+
+  // ---------------------------------------------------------------- map
+  showMap(mode: 'traps' | 'radar', seconds: number) {
+    this.mapMode = mode;
+    this.mapT = seconds;
+  }
+
+  private drawMap() {
+    const g = this.g;
+    const canvas = g.mapCanvas;
+    if (!canvas) return;
+    const players: MapPlayer[] = [];
+    const meAlive = !g.dead;
+    if (this.mapMode !== 'traps' && meAlive) players.push({ x: g.player.pos.x, z: g.player.pos.z, yaw: g.player.yaw, name: g.playerName, color: '#ffb21a', me: true });
+    if (this.mapMode === 'radar')
+      for (const r of g.remotes.values()) if (r.alive && r.lives > 0) players.push({ x: r.pos.x, z: r.pos.z, yaw: r.yaw, name: r.name, color: '#' + r.color.toString(16).padStart(6, '0'), me: false });
+    this.mapView.draw(canvas, this.placeables.list, players, {
+      traps: this.mapMode === 'traps' ? 'all' : 'mine',
+      me: this.me,
+      centre: this.field.centre,
+      lava: this.field.lava,
+    });
+  }
+
   hud(): BattleHud {
     const g = this.g;
     const total = 1 + g.remotes.size;
     return {
       field: this.field.name,
       phase: this.phase,
+      build:
+        this.phase === 'build'
+          ? {
+              timeLeft: Math.max(0, Math.ceil(this.buildT)),
+              coins: g.net?.account?.coins ?? 0,
+              sel: this.shopSel,
+              rot: this.shopRot,
+              msg: this.shopMsg,
+              placed: this.myOrder.length,
+              max: MAX_PLACED,
+              items: SHOP.map((it, i) => ({ id: it.id, name: it.name, price: it.price, blurb: it.blurb, key: String(i + 1) })),
+            }
+          : null,
+      map: this.mapMode,
+      radarIn: Math.max(0, Math.ceil(this.radarT)),
+      stuck: this.rootT > 0 ? Math.ceil(this.rootT) : 0,
       readyIn: Math.max(0, Math.ceil(this.readyT)),
       lives: this.lives,
       maxLives: LIVES,
@@ -465,6 +753,8 @@ export class Battle {
 
   dispose() {
     this.loot.dispose();
+    this.placeables.dispose();
+    this.hideOthers(false);
     for (const s of this.spears) this.g.scene.remove(s.mesh);
     this.spears = [];
     for (const r of this.g.remotes.values()) r.battle = false;

@@ -129,6 +129,35 @@ function Team({ hud }: { hud: HudState }) {
   );
 }
 
+function BuildPanel({ b }: { b: NonNullable<NonNullable<HudState['battle']>['build']> }) {
+  return (
+    <div className="buildpanel" data-testid="build">
+      <div className="bp-head">
+        <span>
+          BUILD TIME <b data-testid="build-time">{b.timeLeft}s</b>
+        </span>
+        <span>
+          PLACED {b.placed}/{b.max}
+        </span>
+        <span className="coins" data-testid="build-coins">
+          ◉ {b.coins}
+        </span>
+      </div>
+      <div className="bp-items">
+        {b.items.map((it) => (
+          <div key={it.id} className={`bp-item ${b.sel === it.id ? 'sel' : ''} ${it.price > b.coins ? 'poor' : ''}`} data-testid={`shop-${it.id}`}>
+            <kbd>{it.key}</kbd>
+            <b>{it.name}</b>
+            <span className="price">{it.price}</span>
+          </div>
+        ))}
+      </div>
+      <div className="bp-foot">{b.sel ? b.items.find((i) => i.id === b.sel)?.blurb : 'Number keys pick an item · click places · R rotates · Z undoes · Q puts it away'}</div>
+      {b.msg && <div className="bp-msg">{b.msg}</div>}
+    </div>
+  );
+}
+
 function BattlePanel({ hud }: { hud: HudState }) {
   const b = hud.battle!;
   return (
@@ -153,6 +182,17 @@ function BattlePanel({ hud }: { hud: HudState }) {
           <div key={i + f}>{f}</div>
         ))}
       </div>
+      {b.build && <BuildPanel b={b.build} />}
+      {b.phase === 'fight' && !hud.dead && (
+        <div className="radar-in" data-testid="radar-in">
+          RADAR IN {b.radarIn}s · HOLD M FOR MAP
+        </div>
+      )}
+      {b.stuck > 0 && (
+        <div className="stuck" data-testid="stuck">
+          STUCK IN A BEAR TRAP · {b.stuck}
+        </div>
+      )}
       {b.phase === 'ready' && (
         <div className="ready" data-testid="ready">
           <span>GET READY</span>
@@ -182,6 +222,7 @@ export default function App() {
   const scopeRef = useRef<HTMLDivElement>(null);
   const markRef = useRef<HTMLDivElement>(null);
   const odRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<HTMLCanvasElement>(null);
   const [hud, setHud] = useState<HudState | null>(null);
   const [error, setError] = useState('');
   const [sens, setSens] = useState(2.2);
@@ -216,6 +257,7 @@ export default function App() {
       scope: scopeRef.current!,
       markers: markRef.current!,
       overdrive: odRef.current!,
+      map: mapRef.current!,
     });
     setSens(+(game.player.sensitivity * 1000).toFixed(1));
     setDiff(game.diff.id);
@@ -286,6 +328,12 @@ export default function App() {
 
       {/* per-frame elements driven directly by the game */}
       <div ref={odRef} className="overdrive-glow" />
+      <div className={`mapwrap ${hud?.battle?.map ? 'show ' + hud.battle.map : ''}`} data-testid="map" data-mode={hud?.battle?.map ?? ''}>
+        <div className="map-title">
+          {hud?.battle?.map === 'traps' ? 'EVERY TRAP ON THE FIELD · REMEMBER THEM' : hud?.battle?.map === 'radar' ? 'RADAR SWEEP · EVERYONE’S POSITION' : 'MAP · YOU AND YOUR TRAPS'}
+        </div>
+        <canvas ref={mapRef} width={512} height={512} />
+      </div>
       <div ref={scopeRef} className="scope" style={{ display: 'none' }}>
         <div className="scope-hole" />
         <i className="sx" />
@@ -379,7 +427,7 @@ export default function App() {
               </span>
             </div>
           )}
-          <div className={`health ${hpPct <= 35 ? 'low' : ''}`}>
+          <div className={`health ${hpPct <= 35 ? 'low' : ''}`} style={hud.battle?.build ? { display: 'none' } : undefined}>
             <div className="hp-row">
               <span className="hp-icon">+</span>
               <span className="val" data-testid="health">
@@ -405,7 +453,7 @@ export default function App() {
             </div>
             )}
           </div>
-          <div className={`ammo ${hud.reloading ? 'reloading' : ''} ${hud.ammo === 0 ? 'empty' : ''}`}>
+          <div className={`ammo ${hud.reloading ? 'reloading' : ''} ${hud.ammo === 0 ? 'empty' : ''}`} style={hud.battle?.build ? { display: 'none' } : undefined}>
             <div className="slots">
               {hud.slots.map((id, i) => (
                 <span key={id} className={i === hud.slot ? 'sel' : ''}>

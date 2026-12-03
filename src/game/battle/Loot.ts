@@ -14,6 +14,8 @@ export interface LootItem {
   t: number;
   dynamic: boolean;
   mesh: THREE.Group;
+  /** Set for stash items: only this client knows about them. */
+  private?: string;
 }
 
 export interface LootNet {
@@ -126,6 +128,14 @@ export class Loot {
     return { id: it.id, k: kind, w: weapon, p: [+it.pos.x.toFixed(2), +it.pos.y.toFixed(2), +it.pos.z.toFixed(2)] };
   }
 
+  /** Remove an item completely. */
+  remove(id: number) {
+    const it = this.get(id);
+    if (!it) return;
+    this.scene.remove(it.mesh);
+    this.items.splice(this.items.indexOf(it), 1);
+  }
+
   get(id: number) {
     return this.items.find((i) => i.id === id);
   }
@@ -136,7 +146,7 @@ export class Loot {
     it.alive = false;
     it.t = it.respawn;
     it.mesh.visible = false;
-    if (it.dynamic) {
+    if (it.dynamic || it.private) {
       this.scene.remove(it.mesh);
       this.items.splice(this.items.indexOf(it), 1);
     }
@@ -178,7 +188,7 @@ export class Loot {
   /** Host snapshot: which ids are alive, plus the dynamic items. */
   state() {
     return {
-      a: this.items.filter((i) => i.alive && !i.dynamic).map((i) => i.id),
+      a: this.items.filter((i) => i.alive && !i.dynamic && !i.private).map((i) => i.id),
       d: this.items.filter((i) => i.alive && i.dynamic).map((i) => ({ id: i.id, k: i.kind, w: i.weapon, p: [+i.pos.x.toFixed(2), +i.pos.y.toFixed(2), +i.pos.z.toFixed(2)] }) as LootNet),
     };
   }
@@ -186,7 +196,7 @@ export class Loot {
   applyState(s: { a: number[]; d: LootNet[] }) {
     const alive = new Set(s.a);
     for (const it of [...this.items]) {
-      if (it.dynamic) continue;
+      if (it.dynamic || it.private) continue;
       it.alive = alive.has(it.id);
       it.mesh.visible = it.alive;
     }

@@ -124,6 +124,7 @@ export interface HudDom {
   scope: HTMLElement;
   markers: HTMLElement;
   overdrive: HTMLElement;
+  map?: HTMLCanvasElement;
 }
 
 const MAX_GRENADES = 4;
@@ -349,6 +350,9 @@ export class Game {
   attachDom(dom: HudDom) {
     this.dom = dom;
   }
+  get mapCanvas() {
+    return this.dom?.map ?? null;
+  }
 
   subscribe(fn: (s: HudState) => void) {
     this.listeners.add(fn);
@@ -509,7 +513,7 @@ export class Game {
       if (d.t === 'paid') this.coinNote(d.id === this.localId ? `+${d.pot} COINS · YOU WON THE POT` : `${d.name} won ${d.pot} coins`);
       return;
     }
-    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend'].includes(d.t)) {
+    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend', 'placed', 'trap'].includes(d.t)) {
       this.battle.onNet(from, d);
       return;
     }
@@ -639,6 +643,7 @@ export class Game {
     this.effects.clear();
     const at = f.spawns[spawn % f.spawns.length];
     this.player.reset(at.clone(), Math.atan2(at.x - f.centre.x, at.z - f.centre.z));
+    this.battle.spawnPos.copy(at);
     this.player.health = PLAYER.maxHealth;
     this.vm.reset();
     this.vm.scene.visible = true;
@@ -647,7 +652,7 @@ export class Game {
     this.invulnT = 0;
     this.hurtFx = 0;
     this.throwPending = -1;
-    this.showBanner(f.name.toUpperCase(), 'Get ready…', 3);
+    this.showBanner('BUILD TIME · 30 SECONDS', 'Buy traps and cover with your coins. Nobody else can see what you place.', 4);
     this.state = 'playing';
     this.input.reset();
     this.input.enabled = true;
@@ -1723,8 +1728,16 @@ export class Game {
         return;
       }
     }
-    const frozen = !!b && b.phase === 'ready';
-    const canAct = !this.dying && !this.dead && this.state === 'playing' && !frozen;
+    const frozen = !!b && (b.phase === 'ready' || b.phase === 'reveal');
+    const building = !!b && b.phase === 'build';
+    const canAct = !this.dying && !this.dead && this.state === 'playing' && !frozen && !building;
+    if (building && !this.dead && this.state === 'playing') {
+      // walk around and place things; no weapons yet
+      vm.wantAds = false;
+      this.player.speedMul = 1;
+      this.player.look(inp);
+      this.player.update(dt, inp, this.world.colliders, inp.crouchHeld);
+    }
     this.vm.scene.visible = !this.dead;
     if (frozen && !this.dead && this.state === 'playing') {
       this.player.look(inp);
@@ -1740,6 +1753,7 @@ export class Game {
       vm.wantAds = inp.aimHeld;
       this.player.speedMul = THREE.MathUtils.lerp(1, vm.def.adsMoveMul, vm.adsT);
       if (b?.isWading) this.player.speedMul *= 0.55;
+      if (b) this.player.speedMul *= b.moveMul;
       const fovRatio = this.camera.fov / this.baseFov;
       const sens = this.player.sensitivity;
       this.player.sensitivity = sens * fovRatio;
@@ -1748,7 +1762,7 @@ export class Game {
       this.player.update(dt, inp, this.world.colliders, inp.crouchHeld);
       if (inp.reloadPressed && vm.startReload()) this.emit(true);
       this.fire(inp.firePressed, inp.fireHeld);
-    } else if (!this.dead && !frozen) {
+    } else if (!this.dead && !frozen && !building) {
       vm.wantAds = false;
       this.player.update(dt, this.idleInput, this.world.colliders, false);
     }

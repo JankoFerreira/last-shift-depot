@@ -125,6 +125,14 @@ export class Net {
             this.onRoster();
             this.onMessage('server', m);
             break;
+          case 'bought': {
+            const cb = this.buys.get(m.rid as number);
+            if (cb) {
+              this.buys.delete(m.rid as number);
+              cb(m.ok ? '' : (m.error as string) || 'Could not buy that');
+            }
+            break;
+          }
           case 'aborted':
           case 'paid':
           case 'reward':
@@ -183,6 +191,27 @@ export class Net {
   async join(code: string, name: string) {
     await this.ensureLogin();
     await this.request({ t: 'join', code, name });
+  }
+
+  private buys = new Map<number, (err: string) => void>();
+  private rid = 1;
+  /** Battle shop: ask the server to take the coins. Resolves '' on success or an error message. */
+  buy(item: string) {
+    const rid = this.rid++;
+    return new Promise<string>((resolve) => {
+      const timer = setTimeout(() => {
+        this.buys.delete(rid);
+        resolve('The server did not answer');
+      }, 5000);
+      this.buys.set(rid, (err) => {
+        clearTimeout(timer);
+        resolve(err);
+      });
+      this.raw({ t: 'buy', item, rid });
+    });
+  }
+  unbuy(item: string) {
+    this.raw({ t: 'unbuy', item });
   }
 
   setMode(mode: RoomMode, field: string) {

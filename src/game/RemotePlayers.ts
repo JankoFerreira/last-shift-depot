@@ -49,6 +49,8 @@ export class RemotePlayer {
   color: number;
   lives = 3;
   battle = false;
+  /** Hidden during the battle build phase so nobody sees where others put their traps. */
+  hidden = false;
   private tag: THREE.Sprite;
 
   constructor(id: string, name: string, index: number) {
@@ -110,7 +112,7 @@ export class RemotePlayer {
       P.legR.rotation.x = -0.6 - swing * 0.3;
     }
     P.torso.rotation.x = -this.pitch * 0.8;
-    this.group.visible = this.alive;
+    this.group.visible = this.alive && !this.hidden;
     // in battle, name tags don't show through walls
     (this.tag.material as THREE.SpriteMaterial).depthTest = this.battle;
     P.visor.emissiveIntensity = this.interact ? 4 + Math.sin(time * 20) * 2 : 4;
