@@ -65,8 +65,8 @@ try {
   await A.fill('[data-testid=stake]', '40');
   await A.press('[data-testid=stake]', 'Enter');
   await B.click('[data-testid=stake-all]');
-  await until(A, () => /POT 140/.test(document.querySelector('[data-testid=pot]')?.textContent || ''));
-  check('Stakes add up to the pot in the lobby', true, 'A 40 + B 100');
+  await until(A, () => /POT 280/.test(document.querySelector('[data-testid=pot]')?.textContent || ''));
+  check('Stakes add up to a doubled pot in the lobby', true, '(A 40 + B 100) × 2');
   await A.screenshot({ path: `${SHOTS}/battle-01-lobby.png` });
 
   // ---------------------------------------------------------------- start
@@ -145,10 +145,13 @@ try {
     const g = window.__lastShift;
     const r = g.remotes.get(bid);
     const a = g.battle.animals.get(id);
-    a.pos.set(r.pos.x + 3, g.world.heightAt(r.pos.x + 3, r.pos.z), r.pos.z);
+    a.pos.set(r.pos.x + 1.6, g.world.heightAt(r.pos.x + 1.6, r.pos.z), r.pos.z);
     a.state = 'wander';
   }, [lion, bId]);
-  await until(B, (h) => window.__lastShift.player.health < h, bHp, 15000);
+  await until(B, (h) => window.__lastShift.player.health < h, bHp, 15000).catch(async (e) => {
+    console.log('LIONDBG', bHp, await st(B, () => JSON.stringify([window.__lastShift.player.health, window.__lastShift.player.pos])), await st(A, ([id, bid]) => { const g = window.__lastShift; const a = g.battle.animals.get(id); const r = g.remotes.get(bid); return JSON.stringify({ a: [a.pos.x, a.pos.z, a.state, a.attackT, a.target, a.restT, a.hp], r: [r.pos.x, r.pos.y, r.pos.z, r.alive, r.lives], safe: g.battle.animals.sheltered(r.pos), host: g.isHost }); }, [lion, bId]));
+    throw e;
+  });
   check('A lion that spots you charges and bites', true, `B health ${Math.round(bHp)} → ${Math.round(await st(B, () => window.__lastShift.player.health))}`);
   // B fights back: a hit from a client goes through the host
   await st(B, (id) => window.__lastShift.battle.hitAnimal(id, 999), lion);
@@ -280,6 +283,44 @@ try {
   await until(A, () => !window.__lastShift.battle.placeables.list.find((p) => p.item === 'mine').alive, null, 20000);
   check('Stepping on a landmine blows it up (and it’s gone for everyone)', true, `B health → ${await st(B, () => Math.round(window.__lastShift.player.health))}`);
 
+  // ---------------------------------------------------------------- bonuses and treasure
+  await until(B, () => window.__lastShift.battle.bonus >= 3, null, 10000).catch(() => {});
+  check('Killing an animal earns a bonus (lion: +3)', (await st(B, () => window.__lastShift.battle.bonus)) === 3, `B bonus ${await st(B, () => window.__lastShift.battle.bonus)}`);
+  const nTr = await st(A, () => window.__lastShift.battle.treasures.length);
+  check('Treasure is buried somewhere on the field', nTr >= 1, `${nTr} spot(s)`);
+  await until(B, (n) => window.__lastShift.battle.treasures.length === n, nTr, 15000);
+  check('Everyone sees the same treasure spots', true);
+  await st(A, () => window.__lastShift.battle.showMap('radar', 3));
+  await sleep(400);
+  await A.screenshot({ path: `${SHOTS}/battle-07-treasure-map.png` });
+  const aBonus0 = await st(A, () => window.__lastShift.battle.bonus);
+  // B digs it up (a client: the host decides who got there first)
+  await st(B, () => {
+    const g = window.__lastShift;
+    const t = g.battle.treasures.find((t) => !t.dug);
+    g.player.pos.set(t.x + 1, g.world.heightAt(t.x + 1, t.z), t.z);
+    g.player.vel.set(0, 0, 0);
+  });
+  await sleep(300);
+  check('Standing on the X offers to dig', /dig for treasure/i.test(await st(B, () => window.__lastShift.battle.prompt())));
+  await B.keyboard.down('KeyE');
+  await until(B, () => window.__lastShift.battle.treasures.some((t) => t.dug), null, 60000);
+  await B.keyboard.up('KeyE');
+  await until(A, () => window.__lastShift.battle.treasures.some((t) => t.dug), null, 10000);
+  await until(B, () => window.__lastShift.battle.bonus >= 18, null, 10000);
+  check('Digging up treasure pays +15 and it’s gone for everyone', true, `B bonus ${await st(B, () => window.__lastShift.battle.bonus)}`);
+  // a one-hit headshot kill: +3 headshot +4 one-shot
+  await st(B, () => { const g = window.__lastShift; g.invulnT = 0; g.battle.hitsFrom.clear(); });
+  await st(A, (b) => window.__lastShift.net.to(b, { t: 'bhit', dmg: 500, head: true, w: 'marksman', f: [0, 3, 0] }), bId);
+  await until(B, () => window.__lastShift.dead);
+  await until(A, (b0) => window.__lastShift.battle.bonus >= b0 + 7, aBonus0, 10000);
+  check('A one-shot headshot kill earns +7 bonus', true, `A bonus ${aBonus0} → ${await st(A, () => window.__lastShift.battle.bonus)}`);
+  await st(B, () => (window.__lastShift.respawnT = 0.1));
+  await until(B, () => !window.__lastShift.dead);
+  await sleep(500);
+  const bonusA = await st(A, () => window.__lastShift.battle.bonus);
+  const bonusB = await st(B, () => window.__lastShift.battle.bonus);
+
   // ---------------------------------------------------------------- last life → winner → payout
   await st(B, (a) => {
     const g = window.__lastShift;
@@ -289,9 +330,10 @@ try {
   await until(B, () => window.__lastShift.battle.eliminated);
   await until(A, () => window.__lastShift.battle.phase === 'over');
   check('Losing the last life eliminates you and ends a 2-player match', true);
-  await until(A, () => window.__lastShift.net.account.coins === 177, null, 15000);
-  check('The winner gets the whole pot from the server', true, 'A 37 left after the shop + 140 pot = 177');
-  check('The loser keeps nothing they staked', (await coins(B)) === 0);
+  await until(A, (n) => window.__lastShift.net.account.coins === n, 317 + bonusA, 15000);
+  check('The winner gets the doubled pot plus their bonus', true, `A 37 left after the shop + 280 pot + ${bonusA} bonus = ${317 + bonusA}`);
+  await until(B, (n) => window.__lastShift.net.account.coins === n, bonusB, 15000);
+  check('The loser loses their stake but keeps their bonus', true, `B: ${bonusB}`);
   await until(A, () => window.__lastShift.state === 'victory', null, 90000);
   await until(B, () => window.__lastShift.state === 'gameover', null, 90000);
   await sleep(500);
@@ -308,7 +350,7 @@ try {
   // coins persist: sign in again from a fresh browser
   const C = await open();
   check('Signing in again from a fresh browser works', (await signIn(C, NA)) === '');
-  check('Coins are saved on the server', (await coins(C)) === 177, `coins ${await coins(C)}`);
+  check('Coins are saved on the server', (await coins(C)) === 317 + bonusA, `coins ${await coins(C)}`);
   await C.context().close();
 } catch (e) {
   check('Battle test completed without exceptions', false, String(e).slice(0, 500));

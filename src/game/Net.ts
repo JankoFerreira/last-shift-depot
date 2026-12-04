@@ -142,6 +142,7 @@ export class Net {
             break;
           }
           case 'aborted':
+          case 'bonus':
           case 'paid':
           case 'reward':
             this.onMessage('server', m);
@@ -152,6 +153,11 @@ export class Net {
         }
       };
     });
+  }
+
+  /** A message for the server itself (not relayed). */
+  serverMsg(m: object) {
+    this.raw(m);
   }
 
   private raw(m: object) {

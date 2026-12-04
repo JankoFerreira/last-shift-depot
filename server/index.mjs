@@ -23,6 +23,17 @@ const SHOP_PRICES = { mine: 15, wire: 10, bear: 12, spikes: 12, wall: 8, shelter
 const MAX_PLACED = 10;
 const BUILD_WINDOW = 45000; // 30 s build phase plus loading time
 // in-match gun upgrades (same as UPGRADES in src/game/store.ts)
+/** Battle bonuses: coins on top of the pot, paid at the end of the match. */
+const BONUS = {
+  headshot: { coins: 3, cap: 10 }, // a kill finished with a headshot
+  oneshot: { coins: 4, cap: 8 }, // a kill in a single hit
+  clean: { coins: 2, cap: 10 }, // a kill in three hits or fewer
+  animal: { coins: 2, cap: 12 }, // +1 for a lion or a bear
+  treasure: { coins: 15, cap: 2 },
+};
+const BONUS_CAP = 100;
+const POT_MULTIPLIER = 2;
+const TREASURES = 3;
 const UPGRADE_PRICES = { swap: 1, scope: 2, silencer: 2, grip: 2 };
 const MAX_UPGRADES = 40;
 
@@ -258,7 +269,8 @@ wss.on('connection', (ws, req) => {
             }
             p.stake = 0;
           }
-          room.match = { stakes, pot, active: true, buildUntil: now + BUILD_WINDOW, bought: new Map(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
+          pot *= POT_MULTIPLIER; // the house matches every stake: the pot pays double
+          room.match = { stakes, pot, active: true, buildUntil: now + BUILD_WINDOW, bought: new Map(), bonus: new Map(), treasures: new Set(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
           for (const p of room.players.values()) pushAccount(p);
         }
       } else if (!v && room.started && room.match?.active) {
@@ -306,6 +318,25 @@ wss.on('connection', (ws, req) => {
       pushAccount(client);
       return;
     }
+    if (m.t === 'bonus') {
+      // battle bonuses: headshots, clean kills, animals, treasure. Capped per player and paid with the pot.
+      const match = room.match;
+      const kind = BONUS[m.kind];
+      if (room.mode !== 'battle' || !match?.active || !kind || !client.account) return;
+      const b = match.bonus.get(client.account) || { coins: 0, n: {} };
+      if ((b.n[m.kind] || 0) >= kind.cap || b.coins >= BONUS_CAP) return;
+      if (m.kind === 'treasure') {
+        const id = String(m.id);
+        if (match.treasures.has(id) || match.treasures.size >= TREASURES) return;
+        match.treasures.add(id);
+      }
+      const add = Math.min(kind.coins + (m.kind === 'animal' && (m.big ? 1 : 0)), BONUS_CAP - b.coins);
+      b.coins += add;
+      b.n[m.kind] = (b.n[m.kind] || 0) + 1;
+      match.bonus.set(client.account, b);
+      send(ws, { t: 'bonus', kind: m.kind, add, total: b.coins });
+      return;
+    }
     if (m.t === 'winner') {
       const match = room.match;
       if (!isHost || room.mode !== 'battle' || !match?.active) return;
@@ -314,7 +345,15 @@ wss.on('connection', (ws, req) => {
       addCoins(key, match.pot, 'pot');
       game.addWin(key);
       match.active = false;
-      broadcast(room, { t: 'paid', id: String(m.id), name: nameOf(key), pot: match.pot });
+      const bonuses = {};
+      for (const [acc, b] of match.bonus) {
+        if (b.coins <= 0) continue;
+        addCoins(acc, b.coins, 'bonus');
+        bonuses[acc] = b.coins;
+      }
+      const byPeer = {};
+      for (const [peer, acc] of match.players) if (bonuses[acc]) byPeer[peer] = bonuses[acc];
+      broadcast(room, { t: 'paid', id: String(m.id), name: nameOf(key), pot: match.pot, bonus: byPeer });
       for (const p of room.players.values()) pushAccount(p);
       return;
     }

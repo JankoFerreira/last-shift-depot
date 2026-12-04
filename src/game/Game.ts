@@ -518,10 +518,15 @@ export class Game {
         this.coinNote(`+${d.amount} COINS`);
         this.audio.play('coin', { volume: 0.8 });
       }
-      if (d.t === 'paid') this.coinNote(d.id === this.localId ? `+${d.pot} COINS · YOU WON THE POT` : `${d.name} won ${d.pot} coins`);
+      if (d.t === 'bonus' && this.battle) this.battle.onBonus(String(d.kind), d.add as number, d.total as number);
+      if (d.t === 'paid') {
+        const bonus = ((d.bonus as Record<string, number>) || {})[this.localId] || 0;
+        if (this.battle) this.battle.bonusPaid = bonus;
+        this.coinNote(d.id === this.localId ? `+${(d.pot as number) + bonus} COINS · YOU WON THE POT${bonus ? ` (+${bonus} bonus)` : ''}` : `${d.name} won ${d.pot} coins${bonus ? ` · +${bonus} bonus for you` : ''}`);
+      }
       return;
     }
-    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend', 'placed', 'trap', 'ani', 'ahit', 'abite', 'adead'].includes(d.t)) {
+    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend', 'placed', 'trap', 'ani', 'ahit', 'abite', 'adead', 'trs', 'dig', 'trdug'].includes(d.t)) {
       this.battle.onNet(from, d);
       return;
     }

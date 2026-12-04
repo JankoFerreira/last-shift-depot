@@ -8,27 +8,40 @@ import { treeGeometries, wallWithOpenings } from '../outskirts';
 import { QUALITY, settings } from '../settings';
 
 // ---------------------------------------------------------------- layout
-export const HALF = 160;
+/** Layout scale: the island was designed at 320 m and is built 1.8× bigger (576 m). */
+export const S = 1.8;
+const s = (n: number) => n * S;
+export const HALF = 288;
 export const WATER = 0;
-export const riverZ = (x: number) => 70 + 22 * Math.sin(x / 38);
-export const LAKE = new THREE.Vector2(60, riverZ(60));
-export const LAKE_R = 34;
+export const riverZ = (x: number) => S * (70 + 22 * Math.sin(x / (38 * S)));
+export const LAKE = new THREE.Vector2(s(60), riverZ(s(60)));
+export const LAKE_R = 46;
 export const ISLAND_R = 12;
 export const MOUNTAINS = [
-  { x: -95, z: -80, h: 50, r: 38 },
-  { x: 100, z: -95, h: 38, r: 30 },
+  { x: s(-95), z: s(-80), h: 62, r: s(38) },
+  { x: s(100), z: s(-95), h: 48, r: s(30) },
+  { x: s(130), z: s(95), h: 34, r: 40 },
+  { x: s(-135), z: s(110), h: 30, r: 36 },
 ];
-export const VOLCANO = { x: -5, z: -122, rim: 46, crater: 11, outer: 50, lava: 38.4 };
+export const VOLCANO = { x: s(-5), z: s(-122), rim: 52, crater: 12, outer: 72, lava: 44.4 };
 const PLAZA_H = 2.2;
 
 /** Building sites: the ground is levelled under and around each one so doors meet the floor. */
 export const SITES: { x: number; z: number; r: number }[] = [
-  { x: -58, z: 18, r: 4.5 },
-  { x: 78, z: -8, r: 4.5 },
-  { x: -30, z: 30, r: 4.5 },
-  { x: -60, z: -44, r: 5 },
-  { x: 60, z: -48, r: 4 },
-  { x: -110, z: 30, r: 4 },
+  { x: s(-58), z: s(18), r: 4.5 },
+  { x: s(78), z: s(-8), r: 4.5 },
+  { x: s(-30), z: s(30), r: 4.5 },
+  { x: s(-60), z: s(-44), r: 5 },
+  { x: s(60), z: s(-48), r: 4 },
+  { x: s(-110), z: s(30), r: 4 },
+  // the outer ring added when the island grew
+  { x: s(120), z: s(30), r: 4.5 },
+  { x: s(-125), z: s(-30), r: 4.5 },
+  { x: s(20), z: s(-60), r: 4.5 },
+  { x: s(-20), z: s(130), r: 4.5 },
+  { x: s(135), z: s(-40), r: 4 },
+  { x: s(-40), z: s(-80), r: 4 },
+  { x: s(85), z: s(130), r: 4 },
 ];
 const siteH: number[] = [];
 
@@ -50,7 +63,7 @@ export function nearSite(x: number, z: number, pad = 3) {
 }
 
 function rawHeight(x: number, z: number) {
-  let h = 2 + fbm(x / 60, z / 60, 3) * 2.4 + fbm(x / 17, z / 17, 9, 3) * 0.6;
+  let h = 2 + fbm(x / 90, z / 90, 3) * 3.2 + fbm(x / 17, z / 17, 9, 3) * 0.6;
   // centre plaza: flat
   const dc = Math.hypot(x, z);
   h = THREE.MathUtils.lerp(PLAZA_H, h, smoothstep(20, 34, dc));
@@ -68,10 +81,10 @@ function rawHeight(x: number, z: number) {
   }
   // raised rim at the map edge
   const de = Math.max(Math.abs(x), Math.abs(z));
-  h += smoothstep(138, 158, de) * 26;
+  h += smoothstep(HALF - 24, HALF - 4, de) * 26;
   // river and lake carve
   const dr = Math.abs(z - riverZ(x));
-  const river = THREE.MathUtils.lerp(-1.4, h, smoothstep(8, 16, dr));
+  const river = THREE.MathUtils.lerp(-1.6, h, smoothstep(10, 19, dr));
   const dl = Math.hypot(x - LAKE.x, z - LAKE.y);
   const lake = THREE.MathUtils.lerp(-1.9, h, smoothstep(LAKE_R - 8, LAKE_R + 4, dl));
   h = Math.min(h, river, lake);
@@ -109,7 +122,7 @@ function colorAt(x: number, z: number, h: number, slope: number, c: THREE.Color)
     c.lerp(new THREE.Color(0.42, 0.4, 0.3), dry * 0.6);
   }
   if (slope > 0.22) c.lerp(new THREE.Color(0.4, 0.38, 0.36).multiplyScalar(0.8 + n * 0.3), smoothstep(0.22, 0.45, slope));
-  if (dv < 75) c.lerp(new THREE.Color(0.3 + n * 0.06, 0.27, 0.25), 1 - smoothstep(35, 75, dv));
+  if (dv < 100) c.lerp(new THREE.Color(0.3 + n * 0.06, 0.27, 0.25), 1 - smoothstep(45, 100, dv));
   if (dv < VOLCANO.crater + 1) c.setRGB(0.45, 0.16, 0.08);
   const dc = Math.hypot(x, z);
   if (dc < 20) c.lerp(new THREE.Color(0.5, 0.48, 0.44), 1 - smoothstep(14, 20, dc));
@@ -529,14 +542,14 @@ export function buildEmber(w: World) {
 
   // ------------------------------------------------ bridge over the river
   {
-    const bx = -40;
+    const bx = s(-40);
     const zc = riverZ(bx);
-    const z0 = zc - 15;
-    const z1 = zc + 15;
+    const z0 = zc - 18;
+    const z1 = zc + 18;
     const deck = 2.6;
     w.box([bx - 2, deck - 0.3, z0], [bx + 2, deck, z1], w.mats.wood);
     for (const s of [-1, 1]) w.box([bx + s * 2 - 0.08, deck, z0], [bx + s * 2 + 0.08, deck + 1, z1], w.mats.wood);
-    for (const zz of [zc - 6, zc, zc + 6]) w.box([bx - 1.8, -2, zz - 0.3], [bx + 1.8, deck - 0.3, zz + 0.3], w.mats.gravel, false);
+    for (const zz of [zc - 9, zc - 3, zc + 3, zc + 9]) w.box([bx - 1.8, -2, zz - 0.3], [bx + 1.8, deck - 0.3, zz + 0.3], w.mats.gravel, false);
     // ramps on both banks
     for (const [za, dir] of [
       [z0, -1],
@@ -552,8 +565,9 @@ export function buildEmber(w: World) {
   }
 
   // ------------------------------------------------ boats, jetty, island shack
-  boat(w, -92, riverZ(-92) - 9, true, ground(-92, riverZ(-92) - 9) + 0.1, 0.12, 0xffffff);
-  boat(w, 34, 112, false, -0.6, -0.18, 0xd8d0c0);
+  boat(w, s(-92), riverZ(s(-92)) - 11, true, ground(s(-92), riverZ(s(-92)) - 11) + 0.1, 0.12, 0xffffff);
+  boat(w, s(34), riverZ(s(34)) + 4, false, -0.6, -0.18, 0xd8d0c0);
+  boat(w, s(-150), riverZ(s(-150)) + 3, true, -0.6, 0.1, 0xb8c8a0);
   {
     // jetty from the island to the north
     const jx = LAKE.x;
@@ -565,17 +579,27 @@ export function buildEmber(w: World) {
   shack(w, LAKE.x, LAKE.y + 1, 4.5, 4, ground);
 
   // ------------------------------------------------ shacks, cabin, watchtower
-  shack(w, -58, 18, 5, 4, ground);
-  shack(w, 78, -8, 5.5, 4.5, ground);
-  shack(w, -30, 30, 4.5, 4, ground);
-  shack(w, -60, -44, 6, 5, ground);
-  watchtower(w, 60, -48, ground);
-  watchtower(w, -110, 30, ground);
+  shack(w, s(-58), s(18), 5, 4, ground);
+  shack(w, s(78), s(-8), 5.5, 4.5, ground);
+  shack(w, s(-30), s(30), 4.5, 4, ground);
+  shack(w, s(-60), s(-44), 6, 5, ground);
+  watchtower(w, s(60), s(-48), ground);
+  watchtower(w, s(-110), s(30), ground);
+  // the outer ring
+  shack(w, s(120), s(30), 5, 4, ground);
+  shack(w, s(-125), s(-30), 5.5, 4.5, ground);
+  shack(w, s(20), s(-60), 6, 5, ground);
+  shack(w, s(-20), s(130), 5, 4, ground);
+  watchtower(w, s(135), s(-40), ground);
+  watchtower(w, s(-40), s(-80), ground);
+  watchtower(w, s(85), s(130), ground);
 
   // explosive fuel drums near the boats and the cabin
-  w.barrel(-88, riverZ(-88) - 13, 0x8a1c14);
-  w.barrel(-87.3, riverZ(-88) - 13.6, 0x1f5fa8);
-  w.barrel(-62.5, -40.5, 0x8a1c14);
+  w.barrel(s(-88), riverZ(s(-88)) - 15, 0x8a1c14);
+  w.barrel(s(-88) + 0.7, riverZ(s(-88)) - 15.6, 0x1f5fa8);
+  w.barrel(s(-60) - 3, s(-44) + 4, 0x8a1c14);
+  w.barrel(s(-125) + 3.5, s(-30) + 3.5, 0x8a1c14);
+  w.barrel(s(20) - 4, s(-60) + 4, 0x1f5fa8);
   w.barrel(5, 17, 0x8a1c14);
 
   // ------------------------------------------------ volcano: lava and smoke
@@ -642,9 +666,9 @@ export function buildEmber(w: World) {
     const h = ground(x, z);
     if (h < 0.9) return false;
     if (Math.hypot(x, z) < 26) return false;
-    if (Math.max(Math.abs(x), Math.abs(z)) > 150) return false;
-    if (Math.hypot(x - VOLCANO.x, z - VOLCANO.z) < 52) return false;
-    if (Math.abs(x + 40) < 5 && Math.abs(z - riverZ(-40)) < 20) return false;
+    if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 12) return false;
+    if (Math.hypot(x - VOLCANO.x, z - VOLCANO.z) < 70) return false;
+    if (Math.abs(x - s(-40)) < 5 && Math.abs(z - riverZ(s(-40))) < 24) return false;
     if (nearSite(x, z, 4)) return false;
     const n = t.normal(x, z);
     return n.y > 0.78;
@@ -662,7 +686,7 @@ export function buildEmber(w: World) {
   let tries = 0;
   // clusters (woods) plus scattered singles
   const clusters: [number, number, number, number][] = [];
-  for (let i = 0; i < 26; i++) clusters.push([(r() * 2 - 1) * 140, (r() * 2 - 1) * 140, 10 + r() * 22, 12 + Math.floor(r() * 26)]);
+  for (let i = 0; i < 70; i++) clusters.push([(r() * 2 - 1) * (HALF - 20), (r() * 2 - 1) * (HALF - 20), 12 + r() * 26, 14 + Math.floor(r() * 30)]);
   const place = (x: number, z: number) => {
     if (!okForTree(x, z)) return;
     const h = ground(x, z);
@@ -680,7 +704,7 @@ export function buildEmber(w: World) {
     const d = Math.sqrt(r()) * rad;
     place(cx + Math.cos(a) * d, cz + Math.sin(a) * d);
   }
-  while (tries++ < 500) place((r() * 2 - 1) * 150, (r() * 2 - 1) * 150);
+  while (tries++ < 1400) place((r() * 2 - 1) * (HALF - 12), (r() * 2 - 1) * (HALF - 12));
   const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[]) => {
     if (!list.length) return;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
@@ -695,12 +719,12 @@ export function buildEmber(w: World) {
 
   // dead trees on the volcano's flanks
   const dead: THREE.Matrix4[] = [];
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 70; i++) {
     const a = r() * Math.PI * 2;
-    const d = 30 + r() * 28;
+    const d = 36 + r() * 40;
     const x = VOLCANO.x + Math.cos(a) * d;
     const z = VOLCANO.z + Math.sin(a) * d;
-    if (Math.max(Math.abs(x), Math.abs(z)) > 150) continue;
+    if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 12) continue;
     const h = ground(x, z);
     quat.setFromEuler(new THREE.Euler((r() - 0.5) * 0.3, r() * 6, (r() - 0.5) * 0.3));
     m4.compose(new THREE.Vector3(x, h - 0.2, z), quat, new THREE.Vector3(1, 0.8 + r() * 0.5, 1));
@@ -709,9 +733,9 @@ export function buildEmber(w: World) {
   inst(geos.trunk, new THREE.MeshStandardMaterial({ color: 0x1c1816, roughness: 1 }), dead);
 
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x6e6a64, roughness: 0.95, flatShading: true });
-  for (let i = 0; i < 140; i++) {
-    const x = (r() * 2 - 1) * 148;
-    const z = (r() * 2 - 1) * 148;
+  for (let i = 0; i < 380; i++) {
+    const x = (r() * 2 - 1) * (HALF - 14);
+    const z = (r() * 2 - 1) * (HALF - 14);
     if (Math.hypot(x, z) < 24 || ground(x, z) < 0.3 || nearSite(x, z, 3)) continue;
     rock(w, x, z, 0.6 + r() * 1.6, ground, rockMat, r);
   }
@@ -740,8 +764,8 @@ export function buildEmber(w: World) {
     const im = new THREE.InstancedMesh(blade, gm, count);
     let k = 0;
     for (let i = 0; i < count * 3 && k < count; i++) {
-      const x = (r() * 2 - 1) * 120;
-      const z = (r() * 2 - 1) * 120;
+      const x = (r() * 2 - 1) * 160;
+      const z = (r() * 2 - 1) * 160;
       const h = ground(x, z);
       if (h < 0.9 || Math.hypot(x, z) < 18 || t.normal(x, z).y < 0.85 || Math.hypot(x - VOLCANO.x, z - VOLCANO.z) < 60) continue;
       quat.setFromAxisAngle(up, r() * Math.PI);

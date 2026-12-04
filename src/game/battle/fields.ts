@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ArenaDef } from '../arenas';
 import { ARENAS } from '../arenas';
 import type { WeaponId } from '../weapons';
-import { HALF, ISLAND_R, LAKE, VOLCANO, buildEmber, emberTerrain, riverZ } from './emberIsland';
+import { HALF, ISLAND_R, LAKE, S, VOLCANO, buildEmber, emberTerrain, riverZ } from './emberIsland';
 import { rng } from './terrain';
 
 export type LootKind = 'gun' | 'knife' | 'spear' | 'grenade' | 'ammo' | 'medkit';
@@ -70,14 +70,15 @@ function centrePile(c: THREE.Vector3): LootSpawn[] {
 function emberField(): FieldDef {
   const t = emberTerrain();
   const g = (x: number, z: number) => t.height(x, z);
-  const dry = (x: number, z: number) => g(x, z) > 0.8 && t.normal(x, z).y > 0.8 && Math.hypot(x - VOLCANO.x, z - VOLCANO.z) > 55;
+  const dry = (x: number, z: number) => g(x, z) > 0.8 && t.normal(x, z).y > 0.8 && Math.hypot(x - VOLCANO.x, z - VOLCANO.z) > 75;
+  const s = (n: number) => n * S;
   const at = (x: number, z: number, dy = 0) => v(x, g(x, z) + dy, z);
 
   // starting points spread on a ring, nudged onto dry flat ground
   const spawns: THREE.Vector3[] = [];
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    for (let r = 70; r < 130; r += 4) {
+    for (let r = 130; r < 240; r += 4) {
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       if (dry(x, z)) {
@@ -88,43 +89,62 @@ function emberField(): FieldDef {
   }
   const r = rng(99);
   const respawns: THREE.Vector3[] = [];
-  while (respawns.length < 40) {
-    const x = (r() * 2 - 1) * 140;
-    const z = (r() * 2 - 1) * 140;
-    if (Math.hypot(x, z) > 40 && dry(x, z)) respawns.push(at(x, z));
+  while (respawns.length < 60) {
+    const x = (r() * 2 - 1) * (HALF - 30);
+    const z = (r() * 2 - 1) * (HALF - 30);
+    if (Math.hypot(x, z) > 50 && dry(x, z)) respawns.push(at(x, z));
   }
 
   const loot: LootSpawn[] = [...centrePile(v(0, 2.2, 0))];
   // medkits and ammo around the map
+  // the building sites (scaled with the island) each get a medkit and ammo; extras scattered on the open ground
   const scatter: [LootKind, number, number, number][] = [
-    ['medkit', -58, 20.5, 45],
-    ['medkit', 78, -6, 45],
-    ['medkit', -30, 31.5, 45],
-    ['medkit', -60, -42, 45],
+    ['medkit', s(-58), s(18) + 2.5, 45],
+    ['medkit', s(78), s(-8) + 2, 45],
+    ['medkit', s(-30), s(30) + 1.5, 45],
+    ['medkit', s(-60), s(-44) + 2, 45],
     ['medkit', LAKE.x, LAKE.y + 1, 45],
-    ['medkit', 95, 40, 45],
-    ['medkit', -120, -10, 45],
-    ['medkit', 20, -70, 45],
-    ['ammo', -57, 17, 60],
-    ['ammo', 79, -9.5, 60],
-    ['ammo', -61, -45.5, 60],
-    ['ammo', 40, 50, 60],
-    ['ammo', -100, 70, 60],
-    ['ammo', 110, 10, 60],
-    ['grenade', -95, riverZ(-95) - 13, 90],
-    ['grenade', 60, -44, 90],
+    ['medkit', s(120), s(30) + 1.5, 45],
+    ['medkit', s(-125), s(-30) + 1.5, 45],
+    ['medkit', s(20), s(-60) + 2, 45],
+    ['medkit', s(-20), s(130) + 1.5, 45],
+    ['medkit', s(95), s(40), 45],
+    ['medkit', s(-120), s(-10), 45],
+    ['medkit', s(20), s(-70) - 10, 45],
+    ['ammo', s(-58) + 1, s(18) - 1, 60],
+    ['ammo', s(78) + 1, s(-8) - 1.5, 60],
+    ['ammo', s(-60) - 1, s(-44) - 1.5, 60],
+    ['ammo', s(120) + 1, s(30) - 1, 60],
+    ['ammo', s(-125) - 1, s(-30) - 1, 60],
+    ['ammo', s(-20) + 1, s(130) - 1, 60],
+    ['ammo', s(40), s(50), 60],
+    ['ammo', s(-100), s(70), 60],
+    ['ammo', s(110), s(10), 60],
+    ['ammo', s(-60), s(100), 60],
+    ['ammo', s(60), s(-130), 60],
+    ['grenade', s(-95), riverZ(s(-95)) - 16, 90],
+    ['grenade', s(60), s(-44), 90],
+    ['grenade', s(20) + 1, s(-60) - 1.5, 90],
+    ['grenade', s(120), s(30) + 1, 90],
   ];
   for (const [kind, x, z, respawn] of scatter) loot.push({ kind, pos: at(x, z), respawn });
   // a few prizes worth the trip
-  loot.push({ kind: 'gun', weapon: 'marksman', pos: v(60, g(60, -48) + 7.2, -48), respawn: 0 });
+  const tower = (x: number, z: number) => v(x, g(x, z) + 7.2, z);
+  loot.push({ kind: 'gun', weapon: 'marksman', pos: tower(s(60), s(-48)), respawn: 0 });
+  loot.push({ kind: 'gun', weapon: 'marksman', pos: tower(s(-110), s(30)), respawn: 0 });
+  loot.push({ kind: 'gun', weapon: 'rifle', pos: tower(s(85), s(130)), respawn: 0 });
+  loot.push({ kind: 'gun', weapon: 'smg', pos: tower(s(-40), s(-80)), respawn: 0 });
   loot.push({ kind: 'gun', weapon: 'shotgun', pos: at(LAKE.x - 1, LAKE.y + 0.5), respawn: 0 });
-  loot.push({ kind: 'gun', weapon: 'smg', pos: at(78, -7.5), respawn: 0 });
-  loot.push({ kind: 'gun', weapon: 'rifle', pos: at(-59, -44.5), respawn: 0 });
-  loot.push({ kind: 'knife', pos: at(-30, 29), respawn: 0 });
-  loot.push({ kind: 'spear', pos: at(-90, riverZ(-90) - 12), respawn: 0 });
+  loot.push({ kind: 'gun', weapon: 'smg', pos: at(s(78), s(-8) + 0.5), respawn: 0 });
+  loot.push({ kind: 'gun', weapon: 'rifle', pos: at(s(-60) + 1, s(-44) - 0.5), respawn: 0 });
+  loot.push({ kind: 'gun', weapon: 'shotgun', pos: at(s(-125), s(-30)), respawn: 0 });
+  loot.push({ kind: 'gun', weapon: 'rifle', pos: at(s(20), s(-60)), respawn: 0 });
+  loot.push({ kind: 'gun', weapon: 'rpg', pos: at(s(-20), s(130)), respawn: 0 });
+  loot.push({ kind: 'knife', pos: at(s(-30), s(30) - 1), respawn: 0 });
+  loot.push({ kind: 'knife', pos: at(s(120), s(30) - 1), respawn: 0 });
+  loot.push({ kind: 'spear', pos: at(s(-90), riverZ(s(-90)) - 15), respawn: 0 });
   loot.push({ kind: 'spear', pos: at(LAKE.x + 1, LAKE.y - ISLAND_R + 3), respawn: 0 });
-  loot.push({ kind: 'spear', pos: v(34, 0.1, 112), respawn: 0 });
-  loot.push({ kind: 'gun', weapon: 'marksman', pos: v(-110, g(-110, 30) + 7.2, 30), respawn: 0 });
+  loot.push({ kind: 'spear', pos: at(s(34), riverZ(s(34)) - 14), respawn: 0 });
 
   const arena: ArenaDef = {
     id: 'ember',
@@ -144,7 +164,7 @@ function emberField(): FieldDef {
     pressure: NO_PRESSURE,
     sky: 'none',
     terrain: t,
-    far: 650,
+    far: 900,
     noPickups: true,
     build: buildEmber,
   };
@@ -152,7 +172,7 @@ function emberField(): FieldDef {
     id: 'ember',
     name: 'Ember Island',
     blurb: 'A big wild island: river, lake with an island, two mountains, boats, watchtowers, and a smoking volcano.',
-    size: 'Large · 320 m',
+    size: 'Huge · 576 m',
     arena,
     centre: v(0, 2.2, 0),
     spawns,
@@ -197,7 +217,7 @@ export function fields(): FieldDef[] {
   return cache;
 }
 export const FIELD_INFO = [
-  { id: 'ember', name: 'Ember Island', size: 'Large · 320 m', blurb: 'River, lake island, two mountains, boats, watchtowers and a smoking volcano.' },
+  { id: 'ember', name: 'Ember Island', size: 'Huge · 576 m', blurb: 'River, lake island, two mountains, boats, watchtowers and a smoking volcano.' },
   { id: 'farm', name: 'Outskirts Farm', size: 'Small · 80 m', blurb: 'The mission farm: farmhouse, barn loft and treelines. Quick matches.' },
 ];
 export function field(id: string) {

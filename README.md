@@ -70,9 +70,9 @@ The normal campaign, played together.
 Last one standing, with a wager.
 
 - The host picks a field:
-  - **Ember Island:** large, 320 m, with a river, a lake island, boats, two mountains, watchtowers and a volcano with a lava crater.
+  - **Ember Island:** huge, 576 m, with a river, a lake island, boats, four mountains, eleven buildings, five watchtowers and a volcano with a lava crater.
   - **Outskirts Farm:** small, for quick matches.
-- Each player sets a **stake** from 0 to all their coins. Starting the match holds the stakes on the server, and the winner takes the whole pot.
+- Each player sets a **stake** from 0 to all their coins. Starting the match holds the stakes on the server, and the server **doubles the pot**: the winner takes twice what went in.
 - **Build phase (30 s):** walk around and spend coins on traps and cover. Nobody else sees what you place, and other players are hidden while you build.
 
   | Key | Item | Coins | What it does |
@@ -103,7 +103,21 @@ Last one standing, with a wager.
 
 Profiles, sessions, coins and the coin ledger live in an SQLite database, `data/lastshift.db` (folder set by `DATA_DIR`; `/app/data` in Docker, which is a Coolify volume). The Login Kit back end (`server/auth/kit`) runs on Node through a small D1 shim (`server/auth/d1.ts`). The first profile created becomes the admin. The game API is `/api/game/profile`, `/api/game/buy` and `/api/game/equip`; in-match upgrades are bought over the WebSocket and checked on the server.
 
-**Wildlife:** Ember Island has lions, bears, alligators (in the river) and sharks (round the island). The Farm has a couple of lions and a bear. Animals wander until they spot someone, then charge. Lions and bears run off when badly hurt. The host runs them for everyone.
+**Bonuses:** on top of the pot, everyone earns bonus coins during a battle, paid when the match ends (winner or not). The server caps them at 100 a match.
+
+| Bonus | Coins |
+| --- | --- |
+| Kill finished with a headshot | +3 |
+| Kill in a single hit | +4 |
+| Kill in three hits or fewer | +2 |
+| Animal kill (lion or bear +3) | +2 |
+| Dig up buried treasure | +15 |
+
+**Treasure:** when the fight starts, three treasures (one on the Farm) are buried. Each is a red ✕ on the map and a dug-over mound with crossed sticks on the ground. Stand on it and hold **E** for 2.5 s. The first to finish gets it.
+
+**Map:** the map (M, the radar sweep and the trap flash) sits in the bottom-left corner so it never blocks your view.
+
+**Wildlife:** Ember Island has lions, bears, alligators (in the river) and sharks (round the island). The Farm has a couple of lions and a bear. Animals wander until they spot someone, then charge. They are slower than a sprinting player (lion 6.6 m/s against your 9.6), give up after about 7 seconds of chasing and rest before hunting again. They can't reach you up a tower, on a raised floor or under a roof. Lions and bears run off when badly hurt. The host runs them for everyone.
 
 **The crash site:** the middle of Ember Island is a crashed cargo plane: a burning engine, a beacon you can see from anywhere, and an open cargo bay holding the best loot, including the rocket launchers.
 
@@ -225,7 +239,7 @@ Best scores are saved separately for each difficulty in `localStorage`.
 - shared objective progress
 - extraction waiting for everyone, and the host deploying the squad to the next arena
 
-`tests/battle.mjs` covers stakes, the build phase, traps, loot, kills, spears, the radar, the payout and wild animals (syncing, charging, biting, dying). `tests/store.mjs` covers signing up through the Login Kit, buying and equipping in the store, the server refusing what you can't afford, the U upgrades and a rocket kill. All of them sign up through the real Login Kit screen (`tests/auth.mjs`).
+`tests/battle.mjs` covers stakes, the build phase, traps, loot, kills, spears, the radar, wild animals (syncing, charging, biting, dying), bonuses, treasure and the doubled payout. `tests/store.mjs` covers signing up through the Login Kit, buying and equipping in the store, the server refusing what you can't afford, the U upgrades and a rocket kill. All of them sign up through the real Login Kit screen (`tests/auth.mjs`).
 
 ```bash
 npx playwright install chromium   # one-time browser download for the test runner

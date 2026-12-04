@@ -23,10 +23,10 @@ interface Spec {
 }
 
 const SPEC: Record<AnimalKind, Spec> = {
-  lion: { hp: 140, walk: 1.8, run: 8.6, sense: 28, reach: 2.1, dmg: 26, cooldown: 1.1, body: [[0.4, 0.75, 0.42], [-0.4, 0.75, 0.42]], head: [1.05, 1.0, 0.3] },
-  bear: { hp: 260, walk: 1.5, run: 6.8, sense: 20, reach: 2.3, dmg: 38, cooldown: 1.5, body: [[0.4, 0.85, 0.55], [-0.45, 0.85, 0.55]], head: [1.2, 1.05, 0.34] },
-  gator: { hp: 170, walk: 1.0, run: 6.2, sense: 10, reach: 2.2, dmg: 34, cooldown: 1.6, body: [[0.2, 0.25, 0.35], [-0.6, 0.22, 0.32], [0.9, 0.22, 0.25]], head: [1.4, 0.25, 0.25] },
-  shark: { hp: 180, walk: 2.2, run: 7.4, sense: 16, reach: 2.4, dmg: 40, cooldown: 1.5, body: [[0.3, 0, 0.45], [-0.5, 0, 0.38]], head: [1.1, 0, 0.3] },
+  lion: { hp: 140, walk: 1.8, run: 6.6, sense: 28, reach: 2.1, dmg: 26, cooldown: 1.1, body: [[0.4, 0.75, 0.42], [-0.4, 0.75, 0.42]], head: [1.05, 1.0, 0.3] },
+  bear: { hp: 260, walk: 1.5, run: 5.6, sense: 20, reach: 2.3, dmg: 38, cooldown: 1.5, body: [[0.4, 0.85, 0.55], [-0.45, 0.85, 0.55]], head: [1.2, 1.05, 0.34] },
+  gator: { hp: 170, walk: 1.0, run: 5.0, sense: 10, reach: 2.2, dmg: 34, cooldown: 1.6, body: [[0.2, 0.25, 0.35], [-0.6, 0.22, 0.32], [0.9, 0.22, 0.25]], head: [1.4, 0.25, 0.25] },
+  shark: { hp: 180, walk: 2.2, run: 4.6, sense: 16, reach: 2.4, dmg: 40, cooldown: 1.5, body: [[0.3, 0, 0.45], [-0.5, 0, 0.38]], head: [1.1, 0, 0.3] },
 };
 
 interface Parts {
@@ -56,7 +56,14 @@ export interface Animal {
   netYaw: number;
   deadT: number;
   growlT: number;
+  /** seconds spent chasing; past CHASE_MAX it gives up and rests */
+  chaseT: number;
+  restT: number;
 }
+
+/** How long an animal keeps up a chase before it tires, and how long it then rests. */
+const CHASE_MAX = 7;
+const REST = 9;
 
 export interface AnimalTarget {
   id: string;
@@ -200,10 +207,10 @@ export class Animals {
     const want: [AnimalKind, number][] =
       fieldId === 'ember'
         ? [
-            ['lion', 5],
-            ['bear', 4],
-            ['gator', 5],
-            ['shark', 3],
+            ['lion', 9],
+            ['bear', 7],
+            ['gator', 8],
+            ['shark', 5],
           ]
         : [
             ['lion', 2],
@@ -263,6 +270,8 @@ export class Animals {
       netYaw: 0,
       deadT: 0,
       growlT: 0,
+      chaseT: 0,
+      restT: 0,
     };
     this.list.push(a);
     return a;
@@ -277,6 +286,7 @@ export class Animals {
 
   // ---------------------------------------------------------------- host simulation
   update(dt: number, targets: AnimalTarget[], aggressive: boolean) {
+    const safe = new Set(targets.filter((t) => t.alive && this.sheltered(t.pos)).map((t) => t.id));
     for (const a of this.list) {
       if (a.state === 'dead') {
         a.deadT += dt;
@@ -286,12 +296,14 @@ export class Animals {
       a.t -= dt;
       a.attackT = Math.max(0, a.attackT - dt);
       a.growlT = Math.max(0, a.growlT - dt);
+      a.restT = Math.max(0, a.restT - dt);
       // pick the closest player it can sense
       let tgt: AnimalTarget | null = null;
       let best = Infinity;
-      if (aggressive && a.state !== 'flee')
+      if (aggressive && a.state !== 'flee' && a.restT <= 0)
         for (const t of targets) {
           if (!t.alive) continue;
+          if (a.kind !== 'shark' && safe.has(t.id)) continue; // up a tower, on a roof or inside a building
           if (a.kind === 'shark' && !t.inWater) continue;
           const d = Math.hypot(t.pos.x - a.pos.x, t.pos.z - a.pos.z);
           const range = a.target === t.id ? s.sense * 1.6 : s.sense;
@@ -310,7 +322,7 @@ export class Animals {
       } else if (tgt) {
         a.target = tgt.id;
         goal = tgt.pos;
-        if (best <= s.reach) {
+        if (best <= s.reach && Math.abs(tgt.pos.y - a.pos.y) < 1.4) {
           a.state = 'attack';
           speed = 0;
           if (a.attackT <= 0) {
@@ -321,10 +333,21 @@ export class Animals {
           if (a.state !== 'chase') a.growlT = 0;
           a.state = 'chase';
           speed = s.run;
+          a.chaseT += dt;
+          if (a.chaseT > CHASE_MAX) {
+            // out of breath: give up and rest before hunting again
+            a.chaseT = 0;
+            a.restT = REST;
+            a.state = 'wander';
+            a.target = null;
+            a.t = 0;
+            speed = s.walk;
+          }
         }
       } else {
         a.target = null;
         a.state = 'wander';
+        a.chaseT = Math.max(0, a.chaseT - dt * 2);
         if (a.t <= 0 || a.pos.distanceTo(a.wanderTo) < 1.5) {
           a.t = 3 + Math.random() * 5;
           for (let k = 0; k < 8; k++) {
@@ -362,6 +385,20 @@ export class Animals {
       a.pos.y = this.surfaceY(a.kind, a.pos.x, a.pos.z);
       this.animate(a, dt);
     }
+  }
+
+  /** Safe from animals: standing well above the ground (towers, roofs, raised floors) or under a roof. */
+  private sheltered(p: THREE.Vector3) {
+    const g = this.ground(p.x, p.z);
+    for (const c of this.world.colliders) {
+      if (c.max.x - c.min.x > 30 || c.max.z - c.min.z > 30) continue;
+      if (p.x < c.min.x - 0.3 || p.x > c.max.x + 0.3 || p.z < c.min.z - 0.3 || p.z > c.max.z + 0.3) continue;
+      // standing on something raised (a tower deck, a roof, a raised floor) — jumping doesn't count
+      if (c.max.y > g + 1.0 && Math.abs(p.y - c.max.y) < 0.5) return true;
+      // a roof overhead
+      if (c.min.y > p.y + 1.7 && c.min.y < p.y + 5 && p.x > c.min.x && p.x < c.max.x && p.z > c.min.z && p.z < c.max.z) return true;
+    }
+    return false;
   }
 
   private blocked(x: number, z: number, a: Animal) {

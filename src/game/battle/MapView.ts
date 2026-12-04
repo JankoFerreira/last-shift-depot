@@ -99,7 +99,7 @@ export class MapView {
   }
 
   /** Draw the map into a visible canvas. */
-  draw(canvas: HTMLCanvasElement, placed: Placed[], players: MapPlayer[], opts: { traps: 'all' | 'mine' | 'none'; me: string; centre: { x: number; z: number }; lava?: { x: number; z: number; r: number } }) {
+  draw(canvas: HTMLCanvasElement, placed: Placed[], players: MapPlayer[], opts: { traps: 'all' | 'mine' | 'none'; me: string; centre: { x: number; z: number }; lava?: { x: number; z: number; r: number }; marks?: { x: number; z: number }[] }) {
     if (canvas.width !== this.size) canvas.width = canvas.height = this.size;
     const ctx = canvas.getContext('2d')!;
     ctx.drawImage(this.base, 0, 0);
@@ -115,6 +115,20 @@ export class MapView {
       ctx.beginPath();
       ctx.arc(this.toMap(opts.lava.x), this.toMap(opts.lava.z), Math.max(3, opts.lava.r * s), 0, Math.PI * 2);
       ctx.fill();
+    }
+    // buried treasure: a red X
+    for (const m of opts.marks ?? []) {
+      const mx = this.toMap(m.x);
+      const mz = this.toMap(m.z);
+      const r = Math.max(5, this.size / 60);
+      ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(mx - r, mz - r); ctx.lineTo(mx + r, mz + r); ctx.moveTo(mx + r, mz - r); ctx.lineTo(mx - r, mz + r);
+      ctx.stroke();
+      ctx.strokeStyle = '#ff3b30';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
     }
     // structures everyone can see; traps depending on the moment
     for (const p of placed) {

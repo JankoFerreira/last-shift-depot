@@ -44,8 +44,29 @@ export interface BuildHud {
   items: { id: ShopId; name: string; price: number; blurb: string; key: string }[];
 }
 
+const DIG_TIME = 2.5;
+
+/** A small dug-over mound with two crossed sticks: the X that marks the spot. */
+function treasureMound() {
+  const g = new THREE.Group();
+  const dirt = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.95, 0.28, 10), new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 1, flatShading: true }));
+  dirt.position.y = 0.08;
+  g.add(dirt);
+  const stick = new THREE.MeshStandardMaterial({ color: 0x8a3020, roughness: 0.9 });
+  for (const a of [Math.PI / 4, -Math.PI / 4]) {
+    const st = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.06, 0.12), stick);
+    st.position.y = 0.25;
+    st.rotation.y = a;
+    g.add(st);
+  }
+  return g;
+}
+
 export interface BattleHud {
   field: string;
+  /** bonus coins earned this match (headshots, clean kills, animals, treasure), paid with the pot */
+  bonus: number;
+  treasures: number;
   phase: 'build' | 'reveal' | 'ready' | 'fight' | 'over';
   build: BuildHud | null;
   map: '' | 'traps' | 'radar' | 'self';
@@ -103,6 +124,16 @@ export class Battle {
   eliminated = false;
   place = 0;
   kills = 0;
+  bonus = 0;
+  bonusPaid = 0;
+  /** hits taken from each attacker this life (for clean-kill bonuses) and whether the last one was a headshot */
+  private hitsFrom = new Map<string, number>();
+  private lastHead = false;
+  /** buried treasure: the host picks the spots when the fight starts */
+  treasures: { id: number; x: number; z: number; dug: boolean; mesh: THREE.Object3D }[] = [];
+  private trsT = 0;
+  private digT = 0;
+  private digId = -1;
   feed: { t: number; text: string }[] = [];
   winnerId = '';
   winnerName = '';
@@ -189,6 +220,7 @@ export class Battle {
       if (this.readyT <= 0) {
         this.phase = 'fight';
         this.radarT = RADAR_EVERY;
+        if (g.isHost) this.pickTreasure();
         g.showBanner('GO', 'Grab what you can. Last one standing takes the pot.', 2);
         g.audio.play('waveStart', { volume: 0.5 });
       }
@@ -270,6 +302,11 @@ export class Battle {
       if (this.mapT <= 0) this.mapMode = '';
     }
     if (this.mapT <= 0) this.mapMode = g.input.down('KeyM') && this.phase !== 'over' ? 'self' : '';
+    this.updateDig(dt);
+    if (g.isHost && this.treasures.length && (this.trsT -= dt) <= 0) {
+      this.trsT = 5;
+      g.net?.all({ t: 'trs', list: this.treasureNet() });
+    }
     if (this.mapMode) this.drawMap();
     if (this.shopMsgT > 0 && (this.shopMsgT -= dt) <= 0) this.shopMsg = '';
 
@@ -296,6 +333,8 @@ export class Battle {
   prompt() {
     if (this.phase === 'build') return this.buildPrompt();
     if (this.g.dead || this.phase === 'over' || this.phase === 'reveal') return '';
+    const tr = this.phase === 'fight' ? this.nearTreasure(this.g.player.pos) : null;
+    if (tr) return this.digId === tr.id && this.digT > 0 ? `Digging… ${Math.round((this.digT / DIG_TIME) * 100)}%` : 'Hold E  Dig for treasure';
     const it = this.loot.nearest(this.g.player.pos);
     if (!it) return '';
     if (!this.wants(it.kind)) return it.kind === 'medkit' ? 'Health full' : `${lootLabel(it)} (full)`;
@@ -433,8 +472,12 @@ export class Battle {
     const primary = g.vm.slots.find((s) => !PISTOLS.includes(s) && GUNS.includes(s));
     if (primary) this.dropItem('gun', primary, at.clone().add(new THREE.Vector3(0.5, 0, 0)));
     if (g.vm.ammo.spear > 0) this.dropItem('spear', undefined, at.clone().add(new THREE.Vector3(-0.5, 0, 0.3)));
-    g.net?.all({ t: 'bdead', by, lives: this.lives, w: this.lastWeapon });
+    const hs = !!by && by === this.lastAttacker && this.lastHead;
+    const n = by ? this.hitsFrom.get(by) || 0 : 0;
+    g.net?.all({ t: 'bdead', by, lives: this.lives, w: this.lastWeapon, hs, n });
     this.onDeathEvent(this.me, by, this.lives, this.lastWeapon);
+    this.hitsFrom.clear();
+    this.lastHead = false;
     g.dead = true;
     g.respawnT = this.lives > 0 ? RESPAWN_TIME : Infinity;
     if (this.lives <= 0) {
@@ -446,7 +489,7 @@ export class Battle {
   }
 
   /** Someone (maybe us) died: kill feed, kill credit, lives. */
-  onDeathEvent(id: string, by: string, lives: number, w: string) {
+  onDeathEvent(id: string, by: string, lives: number, w: string, hs = false, n = 0) {
     const g = this.g;
     const r = g.remotes.get(id);
     if (r) r.lives = lives;
@@ -461,6 +504,11 @@ export class Battle {
         g.kills++;
         g.popupText(lives > 0 ? `KILLED ${victim.toUpperCase()}` : `ELIMINATED ${victim.toUpperCase()}`);
         g.audio.play('headshot', { volume: 0.7 });
+        if (id !== this.me) {
+          if (hs) this.earn('headshot');
+          if (n === 1) this.earn('oneshot');
+          else if (n > 1 && n <= 3) this.earn('clean');
+        }
       }
     } else this.log(how ? `${victim} ${how}` : `${victim} died`);
     if (lives <= 0) {
@@ -471,6 +519,8 @@ export class Battle {
 
   respawn() {
     const g = this.g;
+    this.hitsFrom.clear();
+    this.lastHead = false;
     // pick the respawn point furthest from anyone alive
     const others = [...g.remotes.values()].filter((r) => r.alive).map((r) => r.pos);
     let best = this.field.respawns[0];
@@ -499,13 +549,24 @@ export class Battle {
         if (this.phase !== 'fight') return;
         this.lastAttacker = from;
         this.lastWeapon = (d.w as WeaponId) || '';
+        this.hitsFrom.set(from, (this.hitsFrom.get(from) || 0) + 1);
+        this.lastHead = !!d.head;
         const f = new THREE.Vector3(...(d.f as V3));
         const knock = g.player.pos.clone().sub(f).setY(0).normalize().multiplyScalar(1.5);
         g.hurt(d.dmg as number, f, knock, from);
         break;
       }
+      case 'trs':
+        if (!this.g.isHost) this.setTreasures((d.list as number[][]) || []);
+        break;
+      case 'dig':
+        if (this.g.isHost) this.claimTreasure(d.id as number, from);
+        break;
+      case 'trdug':
+        this.treasureDug(d.id as number, d.by as string);
+        break;
       case 'bdead':
-        this.onDeathEvent(from, d.by as string, d.lives as number, d.w as string);
+        this.onDeathEvent(from, d.by as string, d.lives as number, d.w as string, !!d.hs, (d.n as number) || 0);
         break;
       case 'take':
         if (g.isHost) {
@@ -770,8 +831,107 @@ export class Battle {
     const name = ANIMAL_NAMES[kind];
     if (by === this.me) {
       this.g.popupText(`${name.toUpperCase()} DOWN`);
+      this.earn('animal', { big: kind === 'lion' || kind === 'bear' });
       this.log(`${this.g.playerName} took down a ${name}`);
     } else if (by) this.log(`${this.nameOf(by)} took down a ${name}`);
+  }
+
+  // ---------------------------------------------------------------- bonuses and treasure
+  /** Ask the server for a bonus; it checks the caps and answers with the new total. */
+  private earn(kind: 'headshot' | 'oneshot' | 'clean' | 'animal' | 'treasure', extra: Record<string, unknown> = {}) {
+    if (this.phase !== 'fight') return;
+    this.g.net?.serverMsg({ t: 'bonus', kind, ...extra });
+  }
+
+  /** The server confirmed a bonus. */
+  onBonus(kind: string, add: number, total: number) {
+    this.bonus = total;
+    if (add <= 0) return;
+    const label: Record<string, string> = { headshot: 'HEADSHOT', oneshot: 'ONE-SHOT KILL', clean: 'CLEAN KILL', animal: 'ANIMAL', treasure: 'TREASURE' };
+    this.g.coinNote(`+${add} BONUS · ${label[kind] ?? kind.toUpperCase()}`);
+    this.g.audio.play('coin', { volume: 0.6 });
+  }
+
+  private pickTreasure() {
+    const g = this.g;
+    const n = this.field.id === 'ember' ? 3 : 1;
+    const half = Math.max(15, g.world.half - (g.world.half > 100 ? 20 : 6));
+    const clear = Math.min(35, half * 0.5);
+    const list: [number, number, number][] = [];
+    for (let i = 0, tries = 0; list.length < n && tries < 600; tries++) {
+      const x = (Math.random() * 2 - 1) * half;
+      const z = (Math.random() * 2 - 1) * half;
+      const h = g.world.heightAt(x, z);
+      if ((this.field.water !== undefined && h < this.field.water + 0.8) || Math.hypot(x - this.field.centre.x, z - this.field.centre.z) < clear) continue;
+      if (this.field.lava && Math.hypot(x - this.field.lava.x, z - this.field.lava.z) < 60) continue;
+      if (list.some(([, a, b]) => Math.hypot(a - x, b - z) < half * 0.4)) continue;
+      if (g.world.colliders.some((c) => x > c.min.x - 1 && x < c.max.x + 1 && z > c.min.z - 1 && z < c.max.z + 1 && c.max.y > h)) continue;
+      list.push([++i, +x.toFixed(1), +z.toFixed(1)]);
+    }
+    this.setTreasures(list);
+    g.net?.all({ t: 'trs', list: this.treasureNet() });
+  }
+
+  private treasureNet() {
+    return this.treasures.map((t) => [t.id, t.x, t.z, t.dug ? 1 : 0]);
+  }
+
+  private setTreasures(list: number[][]) {
+    const g = this.g;
+    for (const [id, x, z, dug] of list) {
+      let t = this.treasures.find((q) => q.id === id);
+      if (!t) {
+        t = { id, x, z, dug: false, mesh: treasureMound() };
+        t.mesh.position.set(x, g.world.heightAt(x, z), z);
+        g.scene.add(t.mesh);
+        this.treasures.push(t);
+      }
+      if (dug && !t.dug) this.treasureDug(id, '');
+    }
+  }
+
+  private treasureDug(id: number, by: string) {
+    const t = this.treasures.find((q) => q.id === id);
+    if (!t || t.dug) return;
+    t.dug = true;
+    t.mesh.visible = false;
+    if (by === this.me) {
+      this.g.popupText('TREASURE FOUND');
+      this.earn('treasure', { id: `${id}` });
+    } else if (by) this.log(`${this.nameOf(by)} dug up a treasure`);
+  }
+
+  private nearTreasure(p: THREE.Vector3) {
+    return this.treasures.find((t) => !t.dug && Math.hypot(t.x - p.x, t.z - p.z) < 2.4) ?? null;
+  }
+
+  private updateDig(dt: number) {
+    const g = this.g;
+    const t = !g.dead && this.phase === 'fight' ? this.nearTreasure(g.player.pos) : null;
+    if (!t || !g.input.down('KeyE')) {
+      this.digT = Math.max(0, this.digT - dt * 2);
+      if (!t) this.digId = -1;
+      return;
+    }
+    if (this.digId !== t.id) {
+      this.digId = t.id;
+      this.digT = 0;
+    }
+    const before = this.digT;
+    this.digT += dt;
+    if (Math.floor(before / 0.6) !== Math.floor(this.digT / 0.6)) g.audio.play('stab', { volume: 0.35 });
+    if (this.digT >= DIG_TIME) {
+      this.digT = 0;
+      if (g.isHost) this.claimTreasure(t.id, this.me);
+      else g.net?.host({ t: 'dig', id: t.id });
+    }
+  }
+
+  private claimTreasure(id: number, by: string) {
+    const t = this.treasures.find((q) => q.id === id);
+    if (!t || t.dug) return;
+    this.g.net?.all({ t: 'trdug', id, by });
+    this.treasureDug(id, by);
   }
 
   // ---------------------------------------------------------------- map
@@ -794,6 +954,7 @@ export class Battle {
       me: this.me,
       centre: this.field.centre,
       lava: this.field.lava,
+      marks: this.treasures.filter((t) => !t.dug),
     });
   }
 
@@ -802,6 +963,8 @@ export class Battle {
     const total = 1 + g.remotes.size;
     return {
       field: this.field.name,
+      bonus: this.bonus,
+      treasures: this.treasures.filter((t) => !t.dug).length,
       phase: this.phase,
       build:
         this.phase === 'build'
@@ -842,6 +1005,8 @@ export class Battle {
     this.loot.dispose();
     this.placeables.dispose();
     this.animals.dispose();
+    for (const t of this.treasures) this.g.scene.remove(t.mesh);
+    this.treasures = [];
     this.hideOthers(false);
     for (const s of this.spears) this.g.scene.remove(s.mesh);
     this.spears = [];

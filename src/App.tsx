@@ -176,7 +176,7 @@ function BattlePanel({ hud }: { hud: HudState }) {
           <span>LIVES</span>
         </div>
         <div className="o-hostiles">
-          POT <b className="gold">{b.pot}</b> · KILLS <b>{b.kills}</b> · {Math.floor(b.time / 60)}:{String(b.time % 60).padStart(2, '0')}
+          POT <b className="gold">{b.pot}</b>{b.bonus > 0 && <> · BONUS <b className="gold" data-testid="bonus">+{b.bonus}</b></>} · KILLS <b>{b.kills}</b> · {Math.floor(b.time / 60)}:{String(b.time % 60).padStart(2, '0')}
         </div>
       </div>
       <div className="feed" data-testid="feed">
@@ -187,7 +187,7 @@ function BattlePanel({ hud }: { hud: HudState }) {
       {b.build && <BuildPanel b={b.build} />}
       {b.phase === 'fight' && !hud.dead && (
         <div className="radar-in" data-testid="radar-in">
-          RADAR IN {b.radarIn}s · HOLD M FOR MAP
+          RADAR IN {b.radarIn}s · HOLD M FOR MAP{b.treasures > 0 && ` · ${b.treasures} TREASURE ✕ ON THE MAP`}
         </div>
       )}
       {b.stuck > 0 && (
@@ -299,7 +299,8 @@ export default function App() {
   }, [auth.status, auth.user?.id]);
 
   const myRow = hud?.roomPlayers.find((p) => p.you);
-  const pot = hud?.roomPlayers.reduce((a, p) => a + p.stake, 0) ?? 0;
+  // the server doubles the stakes: winner takes twice what went in
+  const pot = (hud?.roomPlayers.reduce((a, p) => a + p.stake, 0) ?? 0) * 2;
   const battleRoom = inRoom && hud?.roomMode === 'battle';
 
   const joinRoom = async (m: 'create' | 'join') => {
@@ -615,7 +616,7 @@ export default function App() {
                         </button>
                       ))}
                     </div>
-                    <div className="section-label">STAKES · WINNER TAKES THE POT</div>
+                    <div className="section-label">STAKES · THE POT PAYS DOUBLE · WINNER TAKES IT</div>
                     <div className="stakes" data-testid="stakes">
                       {hud.roomPlayers.map((p) => (
                         <div key={p.id} className={`stk ${p.you ? 'you' : ''}`}>
@@ -857,11 +858,15 @@ export default function App() {
                 <b>{hud.battle.pot}</b>
               </div>
               <div>
+                <span>Bonus</span>
+                <b className="gold">+{hud.battle.bonus}</b>
+              </div>
+              <div>
                 <span>Your coins</span>
                 <b data-testid="end-coins">{hud.account?.coins ?? '–'}</b>
               </div>
             </div>
-            {hud.battle.youWon && hud.battle.pot > 0 && <div className="newbest">+{hud.battle.pot} COINS</div>}
+            {(hud.battle.youWon ? hud.battle.pot : 0) + hud.battle.bonus > 0 && <div className="newbest">+{(hud.battle.youWon ? hud.battle.pot : 0) + hud.battle.bonus} COINS</div>}
             <div className="sub-stats">
               {hud.hits} hits from {hud.shots} shots · {Math.floor(hud.battle.time / 60)}:{String(hud.battle.time % 60).padStart(2, '0')}
             </div>
