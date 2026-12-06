@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { buildRobotModel, Parts } from './Robots';
+import { buildOperatorModel, OperatorParts } from './OperatorModel';
+import { patternTexture, paintWeapon, shade } from './skins';
 import { STORE_BY_ID } from './store';
 import type { Target } from './Enemies';
-import type { WeaponId } from './weapons';
+import { MODEL_BUILDERS, type WeaponId } from './weapons';
 
 /** Network snapshot of a player, sent ~15 times a second. */
 export interface PState {
@@ -19,6 +20,7 @@ export interface PState {
   n: string;
   lv?: number; // battle mode: lives left
   sk?: string; // store skin
+  gs?: string; // gun skin
 }
 
 const SPH = [
@@ -35,7 +37,7 @@ export class RemotePlayer {
   id: string;
   name: string;
   group = new THREE.Group();
-  parts: Parts;
+  parts: OperatorParts;
   pos = new THREE.Vector3();
   netPos = new THREE.Vector3();
   yaw = 0;
@@ -60,19 +62,67 @@ export class RemotePlayer {
   applySkin(id: string) {
     this.skin = id;
     const c = id ? STORE_BY_ID[id]?.colors : undefined;
-    this.parts.armor.color.setHex(c ? c.armor : 0x4c5238);
-    this.parts.armor.metalness = c?.pattern === 'metal' ? 0.95 : 0.55;
-    this.parts.armor.roughness = c?.pattern === 'metal' ? 0.2 : 0.35;
+    const P = this.parts;
+    const tex = patternTexture(c);
+    const metal = c?.pattern === 'metal';
+    // the suit carries the camo; armour plates get the same pattern a shade darker
+    P.suit.map = tex;
+    P.suit.color.setHex(tex ? 0xffffff : c ? shade(c.armor, 0.85) : 0x4a5236);
+    P.armor.map = metal ? null : tex;
+    P.armor.color.setHex(metal ? c!.armor : tex ? 0xd8d8d8 : c ? c.armor : 0x5d6743);
+    P.armor.metalness = metal ? 0.95 : 0.25;
+    P.armor.roughness = metal ? 0.2 : 0.55;
+    P.suit.needsUpdate = P.armor.needsUpdate = true;
     const visor = c ? c.visor : this.color;
-    this.parts.visor.emissive.setHex(visor);
-    this.parts.core.emissive.setHex(visor);
+    P.visor.emissive.setHex(visor);
+    P.core.emissive.setHex(visor);
+  }
+
+  gunSkin = '';
+  private guns = new Map<WeaponId, THREE.Group>();
+  held: WeaponId | '' = '';
+  /** Show the gun they're actually holding, in their gun skin. */
+  private showGun(w: WeaponId, gs: string) {
+    if (w === this.held && gs === this.gunSkin) return;
+    if (gs !== this.gunSkin) {
+      this.gunSkin = gs;
+      const colors = gs ? STORE_BY_ID[gs]?.colors ?? null : null;
+      for (const g of this.guns.values()) paintWeapon(g, colors);
+    }
+    this.held = w;
+    for (const [id, g] of this.guns) g.visible = id === w;
+    let g = this.guns.get(w);
+    if (!g && MODEL_BUILDERS[w]) {
+      const m = MODEL_BUILDERS[w]();
+      m.group.traverse((o) => {
+        const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        const role = mat?.userData?.role;
+        if (role === 'glove' || role === 'sleeve') o.visible = false; // first-person hands
+        o.castShadow = true;
+      });
+      paintWeapon(m.group, gs ? STORE_BY_ID[gs]?.colors ?? null : null);
+      g = new THREE.Group();
+      // first-person models point down -Z at about 40% scale; the body faces +Z
+      m.group.rotation.y = Math.PI;
+      m.group.scale.setScalar(1.2);
+      const isPistol = ['pistol', 'viper', 'needle', 'magnum', 'knife'].includes(w);
+      m.group.position.set(0, isPistol ? 0.02 : 0, isPistol ? 0.12 : 0.05);
+      g.add(m.group);
+      this.parts.gun.add(g);
+      this.guns.set(w, g);
+      // move the tracer origin to this gun's muzzle
+      const box = new THREE.Box3().setFromObject(m.group);
+      g.userData.muzzleZ = box.max.z - this.parts.gun.position.z;
+    }
+    if (g?.userData.muzzleZ) this.parts.muzzle.position.set(0, 0.03, Math.max(0.2, g.userData.muzzleZ));
   }
 
   constructor(id: string, name: string, index: number) {
     this.id = id;
     this.name = name;
     this.color = COLORS[index % COLORS.length];
-    this.parts = buildRobotModel(this.group, 0x4c5238, this.color);
+    this.parts = buildOperatorModel(this.group, 0x5d6743, this.color);
+    this.showGun('rifle', '');
     this.tag = makeTag(name, this.color);
     this.tag.position.y = 2.25;
     this.group.add(this.tag);
@@ -89,6 +139,7 @@ export class RemotePlayer {
     this.interact = !!s.it;
     if (s.lv !== undefined) this.lives = s.lv;
     if ((s.sk ?? '') !== this.skin) this.applySkin(s.sk ?? '');
+    this.showGun(s.w, s.gs ?? '');
     if (s.n && s.n !== this.name) {
       this.name = s.n;
       this.group.remove(this.tag);
@@ -128,6 +179,8 @@ export class RemotePlayer {
       P.legR.rotation.x = -0.6 - swing * 0.3;
     }
     P.torso.rotation.x = -this.pitch * 0.8;
+    P.head.rotation.x = -this.pitch * 0.25;
+    P.armR.rotation.x = -0.55 - (this.held === 'knife' ? 0.6 : 0);
     this.group.visible = this.alive && !this.hidden;
     // in battle, name tags don't show through walls
     (this.tag.material as THREE.SpriteMaterial).depthTest = this.battle;

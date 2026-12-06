@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { STORE, StoreItem, Profile } from './game/store';
 import { PRIMARIES, WEAPONS, WeaponId } from './game/weapons';
+import { swatchUrl } from './game/skins';
 
 type Tab = 'skin' | 'gunskin' | 'pistol' | 'fav';
 
@@ -31,7 +32,10 @@ function Swatch({ item }: { item: StoreItem }) {
     );
   }
   const c = item.colors!;
-  const bg =
+  const url = swatchUrl(c);
+  const bg = url
+    ? `url(${url}) center / 128px`
+    :
     c.pattern === 'camo'
       ? `radial-gradient(circle at 30% 30%, ${hex(c.armor)} 22%, transparent 23%), radial-gradient(circle at 70% 65%, ${hex(c.armor)} 18%, transparent 19%), linear-gradient(135deg, ${hex(c.armor)}, #3a3a30)`
       : c.pattern === 'stripes'

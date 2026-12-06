@@ -300,7 +300,8 @@ export default function App() {
 
   const myRow = hud?.roomPlayers.find((p) => p.you);
   // the server doubles the stakes: winner takes twice what went in
-  const pot = (hud?.roomPlayers.reduce((a, p) => a + p.stake, 0) ?? 0) * 2;
+  const staked = hud?.roomPlayers.filter((p) => p.stake > 0).length ?? 0;
+  const pot = (hud?.roomPlayers.reduce((a, p) => a + p.stake, 0) ?? 0) * (staked >= 2 ? 2 : 1);
   const battleRoom = inRoom && hud?.roomMode === 'battle';
 
   const joinRoom = async (m: 'create' | 'join') => {
@@ -616,7 +617,7 @@ export default function App() {
                         </button>
                       ))}
                     </div>
-                    <div className="section-label">STAKES · THE POT PAYS DOUBLE · WINNER TAKES IT</div>
+                    <div className="section-label">STAKES · WINNER TAKES THE POT · DOUBLED WHEN 2+ PLAYERS STAKE</div>
                     <div className="stakes" data-testid="stakes">
                       {hud.roomPlayers.map((p) => (
                         <div key={p.id} className={`stk ${p.you ? 'you' : ''}`}>

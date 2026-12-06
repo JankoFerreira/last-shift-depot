@@ -1,5 +1,6 @@
 // The coin store: things you buy once with coins and keep on your profile.
 // Prices are checked on the server (server/app.ts imports this file).
+import type { SkinColors } from './skins';
 
 export type StoreKind = 'skin' | 'gunskin' | 'pistol';
 
@@ -10,24 +11,37 @@ export interface StoreItem {
   price: number;
   blurb: string;
   /** skins: armour colour, visor colour, pattern */
-  colors?: { armor: number; visor: number; accent?: number; pattern?: 'camo' | 'stripes' | 'plain' | 'metal' };
+  colors?: SkinColors;
   /** pistols: the weapon id it gives you */
   weapon?: string;
 }
 
 export const STORE: StoreItem[] = [
   // character skins (everyone in co-op and battle sees these)
-  { id: 'skin-desert', kind: 'skin', name: 'Desert Ops', price: 60, blurb: 'Sand camo with a teal visor.', colors: { armor: 0xb59a6a, visor: 0x3fe0d0, pattern: 'camo' } },
-  { id: 'skin-urban', kind: 'skin', name: 'Urban Grey', price: 60, blurb: 'Concrete grey with a red visor.', colors: { armor: 0x7c8088, visor: 0xff4050, pattern: 'camo' } },
-  { id: 'skin-arctic', kind: 'skin', name: 'Arctic', price: 80, blurb: 'Snow white with an ice-blue visor.', colors: { armor: 0xe6eaee, visor: 0x7fd8ff, pattern: 'plain' } },
+  { id: 'skin-desert', kind: 'skin', name: 'Desert Ops', price: 60, blurb: 'Sand camo with a teal visor.', colors: { armor: 0xc2a678, visor: 0x3fe0d0, pattern: 'camo', palette: [0x9c7f55, 0x6e5a3c] } },
+  { id: 'skin-urban', kind: 'skin', name: 'Urban Grey', price: 60, blurb: 'Concrete blocks with a red visor.', colors: { armor: 0x8a8e95, visor: 0xff4050, pattern: 'urban', palette: [0x5d6168, 0x3a3d42, 0xb4b8bd] } },
+  { id: 'skin-woodland', kind: 'skin', name: 'Woodland', price: 70, blurb: 'Classic forest camo. Disappears in the trees.', colors: { armor: 0x5b6b3a, visor: 0xb6ff5a, pattern: 'camo', palette: [0x3b4a26, 0x7a6440, 0x1f2416] } },
+  { id: 'skin-jungle', kind: 'skin', name: 'Jungle Tiger', price: 90, blurb: 'Green tiger stripes for the long grass.', colors: { armor: 0x6f7f3e, visor: 0xffe14a, accent: 0x1c2412, pattern: 'stripes', palette: [0x1c2412] } },
+  { id: 'skin-digital', kind: 'skin', name: 'Digital Forest', price: 90, blurb: 'Pixel camo in four greens and browns.', colors: { armor: 0x6b7350, visor: 0x5fd0ff, pattern: 'digital', palette: [0x4a5236, 0x857452, 0x2b2f22] } },
+  { id: 'skin-desert-digital', kind: 'skin', name: 'Desert Digital', price: 90, blurb: 'Pixel sand camo.', colors: { armor: 0xc9b48a, visor: 0xff8a1a, pattern: 'digital', palette: [0xa58d64, 0x7d6a4a, 0xe0d2ae] } },
+  { id: 'skin-multicam', kind: 'skin', name: 'Multicam', price: 110, blurb: 'Blends in almost anywhere on the island.', colors: { armor: 0x9a8c66, visor: 0x7fd8ff, pattern: 'multicam', palette: [0x6f6a46, 0x4f4a32, 0xb7a77e, 0x3a3226] } },
+  { id: 'skin-arctic', kind: 'skin', name: 'Arctic', price: 80, blurb: 'Snow splinter with an ice-blue visor.', colors: { armor: 0xe6eaee, visor: 0x7fd8ff, pattern: 'splinter', palette: [0xb8c2cc, 0x8d98a3] } },
+  { id: 'skin-snow-digital', kind: 'skin', name: 'Snow Digital', price: 100, blurb: 'White pixel camo with grey blocks.', colors: { armor: 0xeef1f4, visor: 0x9cff5a, pattern: 'digital', palette: [0xc3cbd3, 0x8e98a2] } },
+  { id: 'skin-night', kind: 'skin', name: 'Night Ops', price: 120, blurb: 'Black and charcoal splinter. Made for the dark.', colors: { armor: 0x2a2d33, visor: 0x3fe0d0, pattern: 'splinter', palette: [0x17191d, 0x3d424a] } },
   { id: 'skin-tiger', kind: 'skin', name: 'Tiger Stripe', price: 120, blurb: 'Orange and black stripes. Loud.', colors: { armor: 0xd9822b, visor: 0xffe14a, accent: 0x161616, pattern: 'stripes' } },
-  { id: 'skin-neon', kind: 'skin', name: 'Neon Runner', price: 150, blurb: 'Black armour with a glowing pink visor.', colors: { armor: 0x1b1c22, visor: 0xff3fd0, accent: 0x5fd0ff, pattern: 'plain' } },
+  { id: 'skin-ember', kind: 'skin', name: 'Volcanic', price: 140, blurb: 'Charcoal and lava-red camo from the crater.', colors: { armor: 0x2e2a28, visor: 0xff5a1a, pattern: 'camo', palette: [0x7a1e10, 0x161412, 0xc23a14] } },
+  { id: 'skin-reef', kind: 'skin', name: 'Reef Digital', price: 140, blurb: 'Navy and sea-blue pixels.', colors: { armor: 0x2f4a6b, visor: 0xffffff, pattern: 'digital', palette: [0x1d3048, 0x4b7aa3, 0x111d2c] } },
+  { id: 'skin-neon', kind: 'skin', name: 'Neon Runner', price: 150, blurb: 'Black hex armour with a glowing pink visor.', colors: { armor: 0x1b1c22, visor: 0xff3fd0, accent: 0x5fd0ff, pattern: 'hex', palette: [0x24262e, 0x15161b] } },
   { id: 'skin-gold', kind: 'skin', name: 'Gold Plated', price: 400, blurb: 'For people who win a lot of pots.', colors: { armor: 0xd4a531, visor: 0xffffff, pattern: 'metal' } },
-  // gun skins (your guns, first person)
-  { id: 'gun-carbon', kind: 'gunskin', name: 'Carbon Fibre', price: 50, blurb: 'Matte black weave on every gun.', colors: { armor: 0x1d1f23, visor: 0x5fd0ff, pattern: 'plain' } },
+  // gun skins (your guns: you see them, and so does everyone else)
+  { id: 'gun-carbon', kind: 'gunskin', name: 'Carbon Fibre', price: 50, blurb: 'Matte black weave on every gun.', colors: { armor: 0x1d1f23, visor: 0x5fd0ff, pattern: 'hex', palette: [0x26292e, 0x141518] } },
   { id: 'gun-desert', kind: 'gunskin', name: 'Desert Tan', price: 50, blurb: 'Flat dark earth furniture.', colors: { armor: 0x9c7f55, visor: 0xffb21a, pattern: 'plain' } },
-  { id: 'gun-arctic', kind: 'gunskin', name: 'Arctic Camo', price: 80, blurb: 'White and grey splinter camo.', colors: { armor: 0xd8dde2, visor: 0x7fd8ff, pattern: 'camo' } },
-  { id: 'gun-dragon', kind: 'gunskin', name: 'Dragon Red', price: 150, blurb: 'Deep red with glowing orange accents.', colors: { armor: 0x8a1c1c, visor: 0xff7a1a, pattern: 'plain' } },
+  { id: 'gun-woodland', kind: 'gunskin', name: 'Woodland', price: 60, blurb: 'Forest camo to match the trees.', colors: { armor: 0x5b6b3a, visor: 0xb6ff5a, pattern: 'camo', palette: [0x3b4a26, 0x7a6440, 0x1f2416] } },
+  { id: 'gun-digital', kind: 'gunskin', name: 'Digital', price: 70, blurb: 'Grey pixel camo.', colors: { armor: 0x7c8088, visor: 0xff4050, pattern: 'digital', palette: [0x50545b, 0xa4a8ae, 0x2c2f33] } },
+  { id: 'gun-arctic', kind: 'gunskin', name: 'Arctic Camo', price: 80, blurb: 'White and grey splinter camo.', colors: { armor: 0xd8dde2, visor: 0x7fd8ff, pattern: 'splinter', palette: [0xa9b2bb, 0x7d8690] } },
+  { id: 'gun-tiger', kind: 'gunskin', name: 'Tiger', price: 100, blurb: 'Orange and black stripes.', colors: { armor: 0xd9822b, visor: 0xffe14a, accent: 0x161616, pattern: 'stripes' } },
+  { id: 'gun-multicam', kind: 'gunskin', name: 'Multicam', price: 100, blurb: 'Five-colour blotches.', colors: { armor: 0x9a8c66, visor: 0x7fd8ff, pattern: 'multicam', palette: [0x6f6a46, 0x4f4a32, 0xb7a77e, 0x3a3226] } },
+  { id: 'gun-dragon', kind: 'gunskin', name: 'Dragon Red', price: 150, blurb: 'Lava camo with glowing orange accents.', colors: { armor: 0x8a1c1c, visor: 0xff7a1a, pattern: 'camo', palette: [0x5a1010, 0x2a0a0a, 0xc23a14] } },
   { id: 'gun-gold', kind: 'gunskin', name: 'Solid Gold', price: 300, blurb: 'Every gun dipped in gold.', colors: { armor: 0xd4a531, visor: 0xfff0b0, pattern: 'metal' } },
   // starting pistols (your sidearm in missions, and what you spawn with in battle)
   { id: 'pistol-viper', kind: 'pistol', name: 'Viper P-9', price: 120, blurb: 'Fast-firing pistol: 2× the fire rate, a bit less punch.', weapon: 'viper' },

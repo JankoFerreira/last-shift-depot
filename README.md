@@ -37,8 +37,8 @@ The **STORE** button (next to your coin balance) sells:
 
 | Tab | Items |
 | --- | --- |
-| Skins | Desert 60, Urban 60, Arctic 80, Tiger 120, Neon 150, Gold 400. Other players see your colours. |
-| Gun skins | Carbon 50, Desert 50, Arctic 80, Dragon 150, Gold 300 |
+| Skins | 15 camo patterns from 60 to 400: Desert Ops, Urban Grey, Woodland, Jungle Tiger, Digital Forest, Desert Digital, Multicam, Arctic, Snow Digital, Night Ops, Tiger Stripe, Volcanic, Reef Digital, Neon Runner (hex) and Gold Plated. Other players see your camo. |
+| Gun skins | Carbon, Desert Tan, Woodland, Digital, Arctic, Tiger, Multicam, Dragon Red, Solid Gold (50–300). Other players see the gun you're holding in your skin. |
 | Starting pistols | **Viper** 120 (fast fire), **Needle** 150 (accurate, hits harder), **Magnum** 180 (huge damage, 6 rounds). Replaces the Nightjar in your loadout and on every battle respawn. |
 | Favourite gun | Free. The gun you get from a quick swap. |
 
@@ -50,6 +50,8 @@ In a co-op match (mission or battle) press **U** for the upgrade menu, then a nu
 | 2 | Scope (zooms further when aiming) | 2 |
 | 3 | Silencer (quiet shots, slightly less damage) | 2 |
 | 4 | Grip (40% less recoil) | 2 |
+
+Other players appear as armoured operators: helmet and visor, plate carrier with pouches, backpack with a team-colour light, knee pads and boots, holding the real gun they have out. Camo is drawn into textures by `src/game/skins.ts`.
 
 Attachments stay on that gun until you drop it. Picking up a gun in battle shows a reminder.
 
@@ -72,7 +74,7 @@ Last one standing, with a wager.
 - The host picks a field:
   - **Ember Island:** huge, 576 m, with a river, a lake island, boats, four mountains, eleven buildings, five watchtowers and a volcano with a lava crater.
   - **Outskirts Farm:** small, for quick matches.
-- Each player sets a **stake** from 0 to all their coins. Starting the match holds the stakes on the server, and the server **doubles the pot**: the winner takes twice what went in.
+- Each player sets a **stake** from 0 to all their coins. Starting the match holds the stakes on the server, and the server **doubles the pot** when at least two players staked something: the winner takes twice what went in. (If only one player stakes, the pot isn't doubled, so you can't farm coins off a friend who stakes 0.)
 - **Build phase (30 s):** walk around and spend coins on traps and cover. Nobody else sees what you place, and other players are hidden while you build.
 
   | Key | Item | Coins | What it does |

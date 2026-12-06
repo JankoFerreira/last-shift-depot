@@ -1835,6 +1835,7 @@ export class Game {
       n: this.playerName,
       lv: this.battle ? this.battle.lives : undefined,
       sk: this.profile?.equipped.skin || undefined,
+      gs: this.profile?.equipped.gunskin || undefined,
     };
     this.net!.all({ t: 'p', s });
   }

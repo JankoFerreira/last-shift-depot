@@ -269,7 +269,8 @@ wss.on('connection', (ws, req) => {
             }
             p.stake = 0;
           }
-          pot *= POT_MULTIPLIER; // the house matches every stake: the pot pays double
+          // the house doubles the pot, but only when at least two players put coins in (no farming against a friend who stakes 0)
+          if ([...stakes.values()].filter((v) => v > 0).length >= 2) pot *= POT_MULTIPLIER;
           room.match = { stakes, pot, active: true, buildUntil: now + BUILD_WINDOW, bought: new Map(), bonus: new Map(), treasures: new Set(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
           for (const p of room.players.values()) pushAccount(p);
         }

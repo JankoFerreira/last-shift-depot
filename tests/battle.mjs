@@ -126,6 +126,9 @@ try {
   await until(A, () => window.__lastShift.vm.slots.includes('shotgun'));
   await until(B, (id) => !window.__lastShift.battle.loot.get(id)?.alive, gun);
   check('Picking up a gun gives it to you and removes it for everyone', true);
+  const heldBy = await st(A, () => window.__lastShift.localId);
+  await until(B, (id) => window.__lastShift.remotes.get(id)?.held === 'shotgun', heldBy, 10000).catch(() => {});
+  check('Other players see the gun you are holding', (await st(B, (id) => window.__lastShift.remotes.get(id)?.held, heldBy)) === 'shotgun');
 
   // ---------------------------------------------------------------- wild animals
   const nAnimals = await st(A, () => window.__lastShift.battle.animals.list.length);

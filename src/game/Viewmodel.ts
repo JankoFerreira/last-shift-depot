@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { muzzleTexture } from './textures';
+import { paintWeapon, SkinColors } from './skins';
 import { GUNS, PISTOLS, MODEL_BUILDERS, WEAPONS, WeaponDef, WeaponId, WeaponModel } from './weapons';
 
 export type FireResult = 'fired' | 'empty' | 'busy' | 'none';
@@ -60,7 +61,7 @@ export class Viewmodel {
   private models = new Map<WeaponId, WeaponModel>();
   /** Attachments bought during a match, per gun. */
   mods = new Map<WeaponId, { scope?: boolean; silencer?: boolean; grip?: boolean }>();
-  private skin: { armor: number; visor: number; pattern?: string } | null = null;
+  private skin: SkinColors | null = null;
   private flash: THREE.Group;
   private flashT = 0;
   private flashFresh = false;
@@ -180,31 +181,12 @@ export class Viewmodel {
   }
 
   /** Recolour every gun with a store gun skin (or back to factory with null). */
-  setSkin(skin: { armor: number; visor: number; pattern?: string } | null) {
+  setSkin(skin: SkinColors | null) {
     this.skin = skin;
     for (const m of this.models.values()) this.paint(m);
   }
   private paint(m: WeaponModel) {
-    const skin = this.skin;
-    m.group.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
-      const role = mat?.userData?.role;
-      if (!role) return;
-      if (!mat.userData.orig) mat.userData.orig = { color: mat.color.getHex(), emissive: mat.emissive.getHex(), metalness: mat.metalness, roughness: mat.roughness };
-      const o0 = mat.userData.orig;
-      if (!skin) {
-        mat.color.setHex(o0.color);
-        mat.emissive.setHex(o0.emissive);
-        mat.metalness = o0.metalness;
-        mat.roughness = o0.roughness;
-      } else if (role === 'polymer' || role === 'frame') {
-        mat.color.setHex(skin.armor);
-        mat.metalness = skin.pattern === 'metal' ? 0.95 : o0.metalness;
-        mat.roughness = skin.pattern === 'metal' ? 0.22 : o0.roughness;
-      } else if (role === 'accent') mat.emissive.setHex(skin.visor);
-      else if (role === 'dark' && skin.pattern === 'metal') mat.color.setHex(skin.armor).multiplyScalar(0.8);
-    });
+    paintWeapon(m.group, this.skin);
   }
   get busy() {
     return this.reloading || this.lowerT > 0 || this.equipT > 0.15 || this.throwT > 0;
