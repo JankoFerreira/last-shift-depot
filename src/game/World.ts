@@ -103,10 +103,10 @@ export class World {
     (sky as unknown as THREE.Mesh).geometry = new THREE.SphereGeometry(1, 32, 16); // a sphere keeps every point inside the far plane
     sky.scale.setScalar(230);
     const u = sky.material.uniforms;
-    u.turbidity.value = 9;
-    u.rayleigh.value = 2.6;
-    u.mieCoefficient.value = 0.008;
-    u.mieDirectionalG.value = 0.86;
+    u.turbidity.value = 8;
+    u.rayleigh.value = 2.0;
+    u.mieCoefficient.value = 0.0035; // a smaller, softer sun glow
+    u.mieDirectionalG.value = 0.72;
     const sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(87.5), THREE.MathUtils.degToRad(-55));
     u.sunPosition.value.copy(sun);
     this.scene.add(sky);

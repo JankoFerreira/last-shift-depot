@@ -55,6 +55,9 @@ export interface ArenaDef {
   extractionLabel: string;
   pressure: PressureDef;
   sky?: 'night' | 'dusk' | 'none';
+  /** tone-mapping exposure and bloom strength for this arena (defaults 1.05 / 0.45) */
+  exposure?: number;
+  bloom?: number;
   ground?: 'concrete' | 'grass';
   /** Battle fields with hills: replaces the flat ground. */
   terrain?: Terrain;
@@ -547,6 +550,8 @@ export const ARENAS: ArenaDef[] = [
     extractionLabel: 'Pickup truck on the south road',
     pressure: { weights: { rushers: 6, heavies: 2, robots: 2.5 }, interval: 2.1, maxAlive: 6, finale: { rushers: 6, heavies: 2, robots: 3 } },
     sky: 'dusk',
+    exposure: 0.92,
+    bloom: 0.28,
     ground: 'grass',
     build: buildOutskirts,
   },

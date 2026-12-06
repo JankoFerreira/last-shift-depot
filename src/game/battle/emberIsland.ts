@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { Terrain, fbm, rng, smoothstep } from './terrain';
 import type { World } from '../World';
 import { makeBox } from '../physics';
@@ -12,6 +11,8 @@ import { QUALITY, settings } from '../settings';
 export const S = 1.8;
 const s = (n: number) => n * S;
 export const HALF = 288;
+/** horizon / fog colour of the sky */
+export const SKY_HORIZON = 0x9cb0bf;
 export const WATER = 0;
 export const riverZ = (x: number) => S * (70 + 22 * Math.sin(x / (38 * S)));
 export const LAKE = new THREE.Vector2(s(60), riverZ(s(60)));
@@ -103,7 +104,7 @@ export function emberTerrain() {
 /** Runtime handles for the built island (sun follows the camera, lava glows). */
 export const emberEnv: {
   sun: THREE.DirectionalLight | null;
-  sky: Sky | null;
+  sky: THREE.Mesh | null;
   hemi: THREE.HemisphereLight | null;
   lava: THREE.MeshStandardMaterial | null;
   lavaLight: THREE.PointLight | null;
@@ -129,19 +130,35 @@ function colorAt(x: number, z: number, h: number, slope: number, c: THREE.Color)
   c.convertSRGBToLinear(); // picked as sRGB, the renderer works in linear
 }
 
+/** A soft painted sky: blue overhead fading to a hazy horizon, with a small sun that doesn't glare. */
 function buildSky(w: World, far: number) {
-  const sky = new Sky();
-  (sky as unknown as THREE.Mesh).geometry = new THREE.SphereGeometry(1, 32, 16);
-  sky.scale.setScalar(far * 0.85);
-  const u = sky.material.uniforms;
-  u.turbidity.value = 6;
-  u.rayleigh.value = 1.6;
-  u.mieCoefficient.value = 0.005;
-  u.mieDirectionalG.value = 0.8;
-  u.sunPosition.value.setFromSphericalCoords(1, THREE.MathUtils.degToRad(55), THREE.MathUtils.degToRad(-35));
-  (sky.material as THREE.ShaderMaterial).fog = false;
+  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(32), THREE.MathUtils.degToRad(-35));
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      zenith: { value: new THREE.Color(0x4f7aa3) },
+      horizon: { value: new THREE.Color(SKY_HORIZON) },
+      sunDir: { value: sunDir },
+    },
+    vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sunDir; varying vec3 vDir;
+      void main(){
+        vec3 d = normalize(vDir);
+        float up = clamp(d.y, 0.0, 1.0);
+        vec3 col = mix(horizon, zenith, pow(up, 0.55));
+        float s = max(dot(d, sunDir), 0.0);
+        col += vec3(1.0, 0.94, 0.82) * (pow(s, 900.0) * 0.55 + pow(s, 24.0) * 0.06);
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(far * 0.85, 32, 16), mat);
+  sky.frustumCulled = false;
+  sky.renderOrder = -1;
   w.scene.add(sky);
-  w.scene.background = new THREE.Color(w.def.palette.fog);
+  w.scene.background = new THREE.Color(SKY_HORIZON);
   emberEnv.sky = sky;
 }
 
@@ -516,7 +533,7 @@ export function buildEmber(w: World) {
   const hemi = new THREE.HemisphereLight(0xcfe2ff, 0x4a4030, 0.75);
   w.scene.add(hemi);
   emberEnv.hemi = hemi;
-  const sun = new THREE.DirectionalLight(0xfff1d8, 2.4);
+  const sun = new THREE.DirectionalLight(0xfff1d8, 2.0);
   sun.position.set(60, 90, 40);
   sun.castShadow = q.shadows;
   sun.shadow.mapSize.set(2048, 2048);

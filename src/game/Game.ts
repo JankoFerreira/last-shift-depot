@@ -757,6 +757,8 @@ export class Game {
 
   private loadDef(def: ArenaDef, index: number) {
     this.arenaDef = def;
+    this.renderer.toneMappingExposure = def.exposure ?? 1.05;
+    this.bloomPass.strength = def.bloom ?? 0.45;
     const old = this.world;
     if (old) {
       this.enemies.clear();
