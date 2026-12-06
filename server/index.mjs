@@ -34,7 +34,7 @@ const BONUS = {
 const BONUS_CAP = 100;
 const POT_MULTIPLIER = 2;
 const TREASURES = 3;
-const UPGRADE_PRICES = { swap: 1, scope: 2, silencer: 2, grip: 2 };
+const UPGRADE_PRICES = { swap: 1, scope: 2, silencer: 2, grip: 2, mag: 2 };
 const MAX_UPGRADES = 40;
 
 // ---------------------------------------------------------------- profiles and coins (SQLite)

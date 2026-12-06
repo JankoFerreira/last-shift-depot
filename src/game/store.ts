@@ -1,8 +1,9 @@
 // The coin store: things you buy once with coins and keep on your profile.
 // Prices are checked on the server (server/app.ts imports this file).
 import type { SkinColors } from './skins';
+import { ATT_GUNS, ATT_GUN_NAMES, ATT_TIERS, attId, type AttKind, type AttSet } from './attachments';
 
-export type StoreKind = 'skin' | 'gunskin' | 'pistol';
+export type StoreKind = 'skin' | 'gunskin' | 'pistol' | 'att';
 
 export interface StoreItem {
   id: string;
@@ -12,8 +13,11 @@ export interface StoreItem {
   blurb: string;
   /** skins: armour colour, visor colour, pattern */
   colors?: SkinColors;
-  /** pistols: the weapon id it gives you */
+  /** pistols: the weapon id it gives you; attachments: the gun it fits */
   weapon?: string;
+  /** attachments: which kind and tier */
+  att?: AttKind;
+  tier?: number;
 }
 
 export const STORE: StoreItem[] = [
@@ -49,6 +53,14 @@ export const STORE: StoreItem[] = [
   { id: 'pistol-magnum', kind: 'pistol', name: 'Ironclad .50', price: 180, blurb: 'Hand cannon: 60 damage a shot, slow and loud.', weapon: 'magnum' },
 ];
 
+// gun attachments: every tier each gun can take
+for (const [gun, kinds] of Object.entries(ATT_GUNS))
+  for (const [kind, tiers] of Object.entries(kinds) as [AttKind, number[]][])
+    for (const tier of tiers) {
+      const t = ATT_TIERS[kind].find((x) => x.tier === tier)!;
+      STORE.push({ id: attId(gun, kind, tier), kind: 'att', name: t.name, price: t.price, blurb: `${t.blurb} For the ${ATT_GUN_NAMES[gun]}.`, weapon: gun, att: kind, tier });
+    }
+
 export const STORE_BY_ID: Record<string, StoreItem> = Object.fromEntries(STORE.map((s) => [s.id, s]));
 
 /** In-match upgrades paid with coins (battle and missions). */
@@ -57,6 +69,7 @@ export const UPGRADES = {
   scope: { name: 'Scope', price: 2 },
   silencer: { name: 'Silencer', price: 2 },
   grip: { name: 'Grip', price: 2 },
+  mag: { name: 'Bigger magazine', price: 2 },
 } as const;
 export type UpgradeId = keyof typeof UPGRADES;
 
@@ -68,7 +81,7 @@ export interface Profile {
   coins: number;
   wins: number;
   owned: string[];
-  equipped: { skin: string; gunskin: string; pistol: string; fav: string };
+  equipped: { skin: string; gunskin: string; pistol: string; fav: string; att: Record<string, AttSet> };
 }
 
 export const STARTING_COINS = 100;

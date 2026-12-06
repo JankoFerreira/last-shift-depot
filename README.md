@@ -40,16 +40,29 @@ The **STORE** button (next to your coin balance) sells:
 | Skins | 15 camo patterns from 60 to 400: Desert Ops, Urban Grey, Woodland, Jungle Tiger, Digital Forest, Desert Digital, Multicam, Arctic, Snow Digital, Night Ops, Tiger Stripe, Volcanic, Reef Digital, Neon Runner (hex) and Gold Plated. Other players see your camo. |
 | Gun skins | Carbon, Desert Tan, Woodland, Digital, Arctic, Tiger, Multicam, Dragon Red, Solid Gold (50–300). Other players see the gun you're holding in your skin. |
 | Starting pistols | **Viper** 120 (fast fire), **Needle** 150 (accurate, hits harder), **Magnum** 180 (huge damage, 6 rounds). Replaces the Nightjar in your loadout and on every battle respawn. |
+| Gun upgrades | Per gun, kept for good (see below). |
 | Favourite gun | Free. The gun you get from a quick swap. |
+
+**Gun upgrades** (STORE → GUN UPGRADES, pick a gun). Bought upgrades are always on that kind of gun, in missions and battles, and you can swap tiers or take them off for free:
+
+| Upgrade | Tiers |
+| --- | --- |
+| Scope | Red Dot 40 (1.4×), Holo 2× 70, ACOG 4× 120, Sniper 8× 180. ACOG and up use the full scope view. |
+| Grip | Vertical 40 (−25% recoil), Angled 80 (−45% recoil, tighter spread) |
+| Silencer | Suppressor 50 (quiet, −8% damage), Pro Suppressor 100 (quiet, full damage) |
+| Magazine | Extended 50 (+50% rounds), Drum 100 (double) |
+
+Not every gun takes every tier: the rifle takes all four scopes, the SMG up to Holo, the shotgun a red dot, the Longshot only the 8× (it already has a 4×), and pistols take red dots, silencers and mags.
 
 In a co-op match (mission or battle) press **U** for the upgrade menu, then a number key:
 
 | Key | Upgrade | Coins |
 | --- | --- | --- |
 | 1 | Swap the gun you're holding for your favourite | 1 |
-| 2 | Scope (zooms further when aiming) | 2 |
-| 3 | Silencer (quiet shots, slightly less damage) | 2 |
-| 4 | Grip (40% less recoil) | 2 |
+| 2 | The next scope up for this gun | 2 |
+| 3 | The next silencer up | 2 |
+| 4 | The next grip up | 2 |
+| 5 | The next magazine up | 2 |
 
 Other players appear as armoured operators: helmet and visor, plate carrier with pouches, backpack with a team-colour light, knee pads and boots, holding the real gun they have out. Camo is drawn into textures by `src/game/skins.ts`.
 
@@ -136,7 +149,7 @@ Profiles, sessions, coins and the coin ledger live in an SQLite database, `data/
 | Left click | Fire (semi-autos: one click = one shot; automatics fire while held) |
 | Right click | Aim down sights (scope on the marksman rifle) |
 | E | Hold to repair a generator; pick up loot in battle |
-| U | Upgrade menu (co-op, costs coins), then 1–4 |
+| U | Upgrade menu (co-op, costs coins), then 1–5 |
 | 3 / 4 | Knife / spear (battle) |
 | M (hold) | Battle map |
 | Space | Jump |

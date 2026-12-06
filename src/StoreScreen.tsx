@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { STORE, StoreItem, Profile } from './game/store';
 import { PRIMARIES, WEAPONS, WeaponId } from './game/weapons';
 import { swatchUrl } from './game/skins';
+import { ATT_GUNS, ATT_GUN_NAMES, ATT_KINDS, ATT_TIERS, attId, type AttKind } from './game/attachments';
 
-type Tab = 'skin' | 'gunskin' | 'pistol' | 'fav';
+type Tab = 'skin' | 'gunskin' | 'pistol' | 'att' | 'fav';
+const KIND_LABEL: Record<AttKind, string> = { scope: 'SCOPE', grip: 'GRIP', silencer: 'SILENCER', mag: 'MAGAZINE' };
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/game${path}`, {
@@ -56,6 +58,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
   const [tab, setTab] = useState<Tab>('skin');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
+  const [gun, setGun] = useState('rifle');
 
   useEffect(() => {
     api<Profile>('/profile').then(setP, (e) => setErr(String(e.message || e)));
@@ -93,6 +96,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
               ['skin', 'SKINS'],
               ['gunskin', 'GUN SKINS'],
               ['pistol', 'STARTING PISTOLS'],
+              ['att', 'GUN UPGRADES'],
               ['fav', 'FAVOURITE GUN'],
             ] as [Tab, string][]
           ).map(([id, label]) => (
@@ -101,9 +105,59 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
             </button>
           ))}
         </div>
-        {tab === 'fav' ? (
+        {tab === 'att' ? (
           <>
-            <p className="tag">In a co-op match, press U after picking up any gun to swap it for your favourite (1 coin). U also fits scopes, silencers and grips (2 coins each).</p>
+            <p className="tag">Bought upgrades stay on that gun for good: every time you hold one, in missions and battles. In a match, U can still add more for 2 coins (until you drop the gun).</p>
+            <div className="seg tabs gunpick">
+              {Object.keys(ATT_GUNS).map((g) => (
+                <button key={g} className={gun === g ? 'sel' : ''} data-testid={`attgun-${g}`} onClick={() => setGun(g)}>
+                  {ATT_GUN_NAMES[g]}
+                </button>
+              ))}
+            </div>
+            <div className="att-rows">
+              {ATT_KINDS.filter((k) => ATT_GUNS[gun][k]).map((k) => {
+                const on = p?.equipped.att?.[gun]?.[k] ?? 0;
+                return (
+                  <div key={k} className="att-row">
+                    <div className="att-kind">{KIND_LABEL[k]}</div>
+                    <button className={`att-opt ${!on ? 'equipped' : ''}`} disabled={!!busy || !on} onClick={() => act('off', '/equip', { slot: 'att', gun, kind: k, tier: 0 })}>
+                      <b>None</b>
+                      <span>{gun === 'marksman' && k === 'scope' ? 'Built-in 4× scope' : 'Factory'}</span>
+                    </button>
+                    {ATT_GUNS[gun][k]!.map((t) => {
+                      const def = ATT_TIERS[k].find((x) => x.tier === t)!;
+                      const id = attId(gun, k, t);
+                      const owned = !!p?.owned.includes(id);
+                      const poor = (p?.coins ?? 0) < def.price;
+                      return (
+                        <div key={t} className={`att-opt ${on === t ? 'equipped' : ''}`} data-testid={`att-${gun}-${k}-${t}`}>
+                          <b>{def.name}</b>
+                          <span>{def.blurb}</span>
+                          {owned ? (
+                            on === t ? (
+                              <em>FITTED</em>
+                            ) : (
+                              <button disabled={!!busy} onClick={() => act(id, '/equip', { slot: 'att', gun, kind: k, tier: t })}>
+                                FIT
+                              </button>
+                            )
+                          ) : (
+                            <button className="primary" data-testid={`buy-${id}`} disabled={!!busy || poor} onClick={() => act(id, '/buy', { item: id })}>
+                              {poor ? `◉ ${def.price} · NEED MORE` : `BUY · ◉ ${def.price}`}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        ) : tab === 'fav' ? (
+          <>
+            <p className="tag">In a co-op match, press U to swap the gun you're holding for your favourite (1 coin). U also fits the next scope, silencer, grip or magazine up for that match (2 coins each).</p>
             <div className="store-grid">
               {PRIMARIES.map((w) => (
                 <button key={w} className={`sitem ${p?.equipped.fav === w ? 'equipped' : ''}`} data-testid={`fav-${w}`} disabled={!!busy} onClick={() => act(w, '/equip', { slot: 'fav', item: w })}>

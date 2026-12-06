@@ -25,6 +25,7 @@ import type { ArenaDef } from './arenas';
 import { Battle, BattleHud } from './battle/Battle';
 import { field as getField } from './battle/fields';
 import { Rockets, ROCKET_SPEC } from './Rockets';
+import { attTier, ATT_GUNS } from './attachments';
 import { STORE_BY_ID, UPGRADES, UpgradeId } from './store';
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'intermission' | 'victory' | 'gameover';
@@ -1197,7 +1198,7 @@ export class Game {
     if (res !== 'fired') return;
     const def = this.vm.def;
     this.shots++;
-    const quiet = !!this.vm.mod.silencer;
+    const quiet = this.vm.silenced;
     this.audio.play(def.sound, { volume: quiet ? 0.3 : def.id === 'smg' ? 0.7 : 0.9, reverb: quiet ? 0.15 : def.id === 'marksman' ? 0.9 : 0.55, detune: 0.03, rate: quiet ? 1.6 : 1 });
     const adsK = 1 - this.vm.adsT * 0.45;
     this.player.kick(def.recoilPitch * adsK * this.vm.recoilMul, (Math.random() - 0.5) * def.recoilYaw * 2 * this.vm.recoilMul);
@@ -1408,7 +1409,8 @@ export class Game {
       if (i >= 0 && this.state === 'menu') this.vm.slots[i] = side;
     }
     const gs = p?.equipped.gunskin ? STORE_BY_ID[p.equipped.gunskin]?.colors : undefined;
-    this.vm.setSkin(gs ? { armor: gs.armor, visor: gs.visor, pattern: gs.pattern } : null);
+    this.vm.setSkin(gs ?? null);
+    this.vm.setOwned(p?.equipped.att);
   }
 
   upMenu = false;
@@ -1431,9 +1433,11 @@ export class Game {
     const opt = (id: UpgradeId, key: string, label: string, why: string) => ({ id, key, label, price: UPGRADES[id].price, why: why || (coins < UPGRADES[id].price ? 'Not enough coins' : '') });
     return [
       opt('swap', '1', `Swap to ${WEAPONS[fav].name}`, !primary ? 'Pick up a gun first' : primary === fav ? 'Already your favourite' : ''),
-      opt('scope', '2', 'Scope', !gun || rocket ? 'Needs a gun' : vm.mod.scope || vm.def.scope ? 'Already has one' : ''),
-      opt('silencer', '3', 'Silencer', !gun || rocket ? 'Needs a gun' : vm.mod.silencer ? 'Already has one' : ''),
-      opt('grip', '4', 'Grip', !gun || rocket ? 'Needs a gun' : vm.mod.grip ? 'Already has one' : ''),
+      ...(['scope', 'silencer', 'grip', 'mag'] as const).map((k, i) => {
+        const t = gun && !rocket ? vm.nextTier(k) : 0;
+        const name = t ? attTier(k, t)!.name : UPGRADES[k].name;
+        return opt(k, String(i + 2), name, !gun || rocket ? 'Needs a gun' : !t ? (ATT_GUNS[vm.id]?.[k] ? 'Already the best' : 'Doesn’t fit this gun') : '');
+      }),
     ];
   }
 
@@ -1451,8 +1455,9 @@ export class Game {
       this.vm.switchTo(this.vm.slots.indexOf(fav));
       this.upNote(`${WEAPONS[fav].name} ready`);
     } else {
+      const t = this.vm.nextTier(id);
       this.vm.attach(id);
-      this.upNote(`${UPGRADES[id].name} fitted`);
+      this.upNote(`${attTier(id, t)?.name ?? UPGRADES[id].name} fitted`);
     }
     this.audio.play('pickupAmmo', { volume: 0.6 });
     this.upMenu = false;
@@ -1473,7 +1478,7 @@ export class Game {
       else this.upMenu = !this.upMenu;
     }
     if (!this.upMenu) return false;
-    const map: Record<string, UpgradeId> = { Digit1: 'swap', Digit2: 'scope', Digit3: 'silencer', Digit4: 'grip' };
+    const map: Record<string, UpgradeId> = { Digit1: 'swap', Digit2: 'scope', Digit3: 'silencer', Digit4: 'grip', Digit5: 'mag' };
     for (const [k, id] of Object.entries(map)) if (inp.pressed.has(k)) this.buyUpgrade(id);
     return true;
   }
@@ -2217,7 +2222,7 @@ export class Game {
       state: this.state,
       health: Math.ceil(this.player.health),
       ammo: this.vm.currentAmmo,
-      magSize: def.magSize,
+      magSize: this.vm.magSize,
       reloading: this.vm.reloading,
       weaponId: def.id,
       weaponName: def.name,

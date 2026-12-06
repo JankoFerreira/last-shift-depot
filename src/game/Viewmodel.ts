@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { muzzleTexture } from './textures';
 import { paintWeapon, SkinColors } from './skins';
+import { ATT_EFFECT, ATT_GUNS, AttKind, AttSet } from './attachments';
 import { GUNS, PISTOLS, MODEL_BUILDERS, WEAPONS, WeaponDef, WeaponId, WeaponModel } from './weapons';
 
 export type FireResult = 'fired' | 'empty' | 'busy' | 'none';
@@ -60,7 +61,10 @@ export class Viewmodel {
   private gun = new THREE.Group();
   private models = new Map<WeaponId, WeaponModel>();
   /** Attachments bought during a match, per gun. */
-  mods = new Map<WeaponId, { scope?: boolean; silencer?: boolean; grip?: boolean }>();
+  /** attachments fitted during a match (U menu), lost when the gun is dropped */
+  mods = new Map<WeaponId, AttSet>();
+  /** attachments bought in the store: always on that kind of gun */
+  owned: Record<string, AttSet> = {};
   private skin: SkinColors | null = null;
   private flash: THREE.Group;
   private flashT = 0;
@@ -126,58 +130,165 @@ export class Viewmodel {
   get currentAmmo() {
     return this.ammo[this.id];
   }
-  /** Scoped weapon fully aimed: the game hides the model and shows the scope overlay. */
-  get scoped() {
-    return (this.def.scope || !!this.mods.get(this.id)?.scope) && this.adsT > 0.85 && !this.reloading;
+  /** Attachments on a gun: the best of what you own and what you fitted this match. */
+  attOf(id: WeaponId): AttSet {
+    const o = this.owned[id] ?? {};
+    const m = this.mods.get(id) ?? {};
+    const out: AttSet = {};
+    for (const k of ['scope', 'grip', 'silencer', 'mag'] as AttKind[]) {
+      const t = Math.max(o[k] ?? 0, m[k] ?? 0);
+      if (t) out[k] = t;
+    }
+    return out;
   }
   get mod() {
-    return this.mods.get(this.id) ?? {};
+    return this.attOf(this.id);
+  }
+  /** Rounds in a full magazine (bigger with an extended or drum mag). */
+  magOf(id: WeaponId) {
+    const base = WEAPONS[id].magSize;
+    if (base <= 1) return base;
+    return Math.round(base * ATT_EFFECT.mag[this.attOf(id).mag ?? 0]);
+  }
+  get magSize() {
+    return this.magOf(this.id);
+  }
+  /** Scoped weapon fully aimed: the game hides the model and shows the scope overlay. */
+  get scoped() {
+    return (this.def.scope || (this.mod.scope ?? 0) >= ATT_EFFECT.overlayFrom) && this.adsT > 0.85 && !this.reloading;
   }
   /** ADS field of view: a scope zooms in further. */
   get adsFov() {
-    return this.mod.scope && !this.def.scope ? Math.min(this.def.adsFov, 32) : this.def.adsFov;
+    const t = this.mod.scope ?? 0;
+    return t ? Math.min(this.def.adsFov, ATT_EFFECT.scopeFov[t]) : this.def.adsFov;
   }
   get recoilMul() {
-    return this.mod.grip ? 0.6 : 1;
+    return ATT_EFFECT.recoil[this.mod.grip ?? 0];
+  }
+  get spreadMul() {
+    return ATT_EFFECT.spread[this.mod.grip ?? 0];
   }
   get damageMul() {
-    return this.mod.silencer ? 0.92 : 1;
+    return ATT_EFFECT.silencerDamage[this.mod.silencer ?? 0];
+  }
+  get silenced() {
+    return (this.mod.silencer ?? 0) > 0;
   }
 
-  /** Fit an attachment to the current gun (visible on the model). */
-  attach(what: 'scope' | 'silencer' | 'grip') {
+  /** The next tier this gun can take for an attachment (0 = maxed or not allowed). */
+  nextTier(kind: AttKind, id: WeaponId = this.id) {
+    const allowed = ATT_GUNS[id]?.[kind] ?? [];
+    const cur = this.attOf(id)[kind] ?? 0;
+    return allowed.find((t) => t > cur) ?? 0;
+  }
+
+  /** Fit the next tier of an attachment for this match. */
+  attach(what: AttKind) {
     const id = this.id;
-    const cur = { ...(this.mods.get(id) ?? {}) };
-    if (cur[what]) return false;
-    cur[what] = true;
-    this.mods.set(id, cur);
-    const m = this.model(id);
-    const d = this.def;
-    const dark = new THREE.MeshStandardMaterial({ color: 0x1c1e22, metalness: 0.6, roughness: 0.45 });
-    const part = new THREE.Group();
-    part.userData.attachment = what;
-    if (what === 'silencer') {
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 14), dark);
-      c.rotation.x = Math.PI / 2;
-      c.position.set(d.muzzle[0], d.muzzle[1], d.muzzle[2] - 0.07);
-      part.add(c);
-      m.flashAnchor.position.z = d.muzzle[2] - 0.15;
-    } else if (what === 'scope') {
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.16, 14), dark);
-      tube.rotation.x = Math.PI / 2;
-      tube.position.set(0, d.sightY + 0.03, d.adsZ * 0.2 - 0.05);
-      part.add(tube);
-      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.015, 14), new THREE.MeshBasicMaterial({ color: 0x4fa8ff, transparent: true, opacity: 0.5 }));
-      lens.position.set(0, d.sightY + 0.03, d.adsZ * 0.2 - 0.131);
-      lens.rotation.y = Math.PI;
-      part.add(lens);
-    } else {
-      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.07, 0.03), dark);
-      grip.position.set(0, -0.03, d.muzzle[2] * 0.45);
-      part.add(grip);
-    }
-    m.group.add(part);
+    const t = this.nextTier(what);
+    if (!t) return false;
+    this.mods.set(id, { ...(this.mods.get(id) ?? {}), [what]: t });
+    this.refreshAttachments(id);
     return true;
+  }
+
+  /** Store attachments changed (profile loaded or something bought). */
+  setOwned(att: Record<string, AttSet> | undefined) {
+    this.owned = att ?? {};
+    for (const id of this.models.keys()) this.refreshAttachments(id);
+  }
+
+  /** Rebuild the attachment meshes on a gun model to match what's fitted. */
+  private refreshAttachments(id: WeaponId) {
+    const m = this.models.get(id);
+    if (!m) return;
+    const old: THREE.Object3D[] = [];
+    m.group.traverse((o) => o.userData.attachment && old.push(o));
+    for (const o of old) o.parent?.remove(o);
+    const d = WEAPONS[id];
+    m.flashAnchor.position.set(...d.muzzle);
+    const a = this.attOf(id);
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1c1e22, metalness: 0.6, roughness: 0.45 });
+    const add = (o: THREE.Object3D, what: string) => {
+      o.userData.attachment = what;
+      m.group.add(o);
+    };
+    if (a.silencer) {
+      const part = new THREE.Group();
+      const len = a.silencer === 2 ? 0.2 : 0.16;
+      const r = a.silencer === 2 ? 0.021 : 0.018;
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 14), dark);
+      c.rotation.x = Math.PI / 2;
+      c.position.set(d.muzzle[0], d.muzzle[1], d.muzzle[2] - len / 2 + 0.01);
+      part.add(c);
+      if (a.silencer === 2) {
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.002, r + 0.002, 0.012, 14), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xffb21a, emissiveIntensity: 1.2 }));
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(d.muzzle[0], d.muzzle[1], d.muzzle[2] - len + 0.03);
+        part.add(ring);
+      }
+      m.flashAnchor.position.z = d.muzzle[2] - len + 0.01;
+      add(part, 'silencer');
+    }
+    if (a.scope && !d.scope) {
+      const part = new THREE.Group();
+      const y = d.sightY + 0.03;
+      const z = d.adsZ * 0.2 - 0.05;
+      if (a.scope <= 2) {
+        // reflex sights: a small open frame with a glowing dot
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.05), dark);
+        base.position.set(0, y - 0.018, z);
+        part.add(base);
+        const frame = new THREE.Mesh(new THREE.TorusGeometry(a.scope === 2 ? 0.02 : 0.015, 0.003, 6, 20), dark);
+        frame.position.set(0, y, z - 0.015);
+        part.add(frame);
+        const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0025, 10), new THREE.MeshBasicMaterial({ color: a.scope === 2 ? 0x5fd0ff : 0xff2a2a }));
+        dot.position.set(0, y, z - 0.012);
+        dot.rotation.y = Math.PI;
+        part.add(dot);
+      } else {
+        const len = a.scope === 4 ? 0.24 : 0.16;
+        const r = a.scope === 4 ? 0.02 : 0.017;
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 14), dark);
+        tube.rotation.x = Math.PI / 2;
+        tube.position.set(0, y, z);
+        part.add(tube);
+        for (const s of [-1, 1]) {
+          const bell = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.35, r, 0.03, 14), dark);
+          bell.rotation.x = (Math.PI / 2) * s;
+          bell.position.set(0, y, z + (len / 2) * -s);
+          part.add(bell);
+        }
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(r * 1.2, 14), new THREE.MeshBasicMaterial({ color: 0x4fa8ff, transparent: true, opacity: 0.5 }));
+        lens.position.set(0, y, z - len / 2 - 0.016);
+        lens.rotation.y = Math.PI;
+        part.add(lens);
+      }
+      add(part, 'scope');
+    }
+    if (a.grip) {
+      const part = new THREE.Group();
+      const g = new THREE.Mesh(new THREE.BoxGeometry(0.024, a.grip === 2 ? 0.05 : 0.07, 0.03), dark);
+      g.position.set(0, -0.03, d.muzzle[2] * 0.45);
+      if (a.grip === 2) g.rotation.x = -0.6;
+      part.add(g);
+      add(part, 'grip');
+    }
+    if (a.mag && m.mag) {
+      // a longer box mag (or a drum) under the gun
+      const part = new THREE.Group();
+      m.group.updateWorldMatrix(true, true);
+      const box = new THREE.Box3().setFromObject(m.mag);
+      const size = box.getSize(new THREE.Vector3());
+      const c = box.getCenter(new THREE.Vector3());
+      m.mag.worldToLocal(c);
+      const ext = a.mag === 2 ? new THREE.Mesh(new THREE.CylinderGeometry(Math.max(size.z, 0.03) * 0.75, Math.max(size.z, 0.03) * 0.75, Math.max(size.x, 0.02) * 1.6, 16), dark) : new THREE.Mesh(new THREE.BoxGeometry(Math.max(size.x, 0.015), size.y * 0.45, Math.max(size.z, 0.02)), dark);
+      if (a.mag === 2) ext.rotation.z = Math.PI / 2;
+      ext.position.set(c.x, c.y - size.y * (a.mag === 2 ? 0.55 : 0.6), c.z);
+      part.add(ext);
+      part.userData.attachment = 'mag';
+      m.mag.add(part); // rides with the magazine when reloading
+    }
   }
 
   /** Recolour every gun with a store gun skin (or back to factory with null). */
@@ -211,6 +322,7 @@ export class Viewmodel {
       this.paint(m);
       this.gun.add(m.group);
       this.models.set(id, m);
+      this.refreshAttachments(id);
     }
     return m;
   }
@@ -218,25 +330,19 @@ export class Viewmodel {
   /** Attachments go with the gun when you drop it. */
   stripMods(id: WeaponId) {
     this.mods.delete(id);
-    const m = this.models.get(id);
-    if (!m) return;
-    for (const c of [...m.group.children]) if (c.userData.attachment) m.group.remove(c);
-    m.flashAnchor.position.set(...WEAPONS[id].muzzle);
+    this.refreshAttachments(id);
   }
 
   /** Take every attachment off (new match). */
   clearMods() {
     this.mods.clear();
-    for (const [id, m] of this.models) {
-      for (const c of [...m.group.children]) if (c.userData.attachment) m.group.remove(c);
-      m.flashAnchor.position.set(...WEAPONS[id].muzzle);
-    }
+    for (const id of this.models.keys()) this.refreshAttachments(id);
   }
 
   setLoadout(primary: WeaponId) {
     this.infinite = true;
     this.slots = [primary, this.sidearm];
-    for (const id of Object.keys(this.ammo) as WeaponId[]) this.ammo[id] = WEAPONS[id].magSize;
+    for (const id of Object.keys(this.ammo) as WeaponId[]) this.ammo[id] = this.magOf(id);
     this.slot = 0;
     this.reset();
   }
@@ -249,7 +355,7 @@ export class Viewmodel {
       this.ammo[id] = 0;
       this.reserve[id] = 0;
     }
-    this.ammo[this.sidearm] = Math.min(7, WEAPONS[this.sidearm].magSize);
+    this.ammo[this.sidearm] = Math.min(7, this.magOf(this.sidearm));
     this.ammo.knife = 1;
     this.slot = 0;
     this.reset();
@@ -269,9 +375,9 @@ export class Viewmodel {
       if (!this.has('knife')) this.slots.push('knife');
     } else if (PISTOLS.includes(id)) {
       // any pistol pickup tops up the sidearm
-      this.reserve[this.sidearm] += WEAPONS[this.sidearm].magSize;
+      this.reserve[this.sidearm] += this.magOf(this.sidearm);
     } else if (this.has(id)) {
-      this.reserve[id] += WEAPONS[id].magSize * 2;
+      this.reserve[id] += this.magOf(id) * 2;
     } else {
       const cur = this.slots.find((s) => !PISTOLS.includes(s) && GUNS.includes(s));
       if (cur) {
@@ -279,8 +385,8 @@ export class Viewmodel {
         this.stripMods(cur);
         this.slots[this.slots.indexOf(cur)] = id;
       } else this.slots.unshift(id);
-      this.ammo[id] = WEAPONS[id].magSize;
-      this.reserve[id] = WEAPONS[id].magSize * 2;
+      this.ammo[id] = this.magOf(id);
+      this.reserve[id] = this.magOf(id) * 2;
       this.slot = this.slots.indexOf(id);
       this.reset();
     }
@@ -290,7 +396,7 @@ export class Viewmodel {
 
   /** Ammo box: spare rounds for every gun you carry. */
   addAmmo() {
-    for (const id of this.slots) if (GUNS.includes(id)) this.reserve[id] += Math.ceil(WEAPONS[id].magSize * 1.5);
+    for (const id of this.slots) if (GUNS.includes(id)) this.reserve[id] += Math.ceil(this.magOf(id) * 1.5);
   }
 
   /** Keep a stable order: primary, pistol, knife, spear. */
@@ -329,7 +435,7 @@ export class Viewmodel {
 
   /** Refill every gun (used between arenas). */
   refill() {
-    for (const id of Object.keys(this.ammo) as WeaponId[]) this.ammo[id] = WEAPONS[id].magSize;
+    for (const id of Object.keys(this.ammo) as WeaponId[]) this.ammo[id] = this.magOf(id);
   }
 
   switchTo(slot: number) {
@@ -385,7 +491,7 @@ export class Viewmodel {
 
   startReload() {
     if (!this.isGun) return false;
-    if (this.reloading || this.lowerT > 0 || this.ammo[this.id] >= this.def.magSize) return false;
+    if (this.reloading || this.lowerT > 0 || this.ammo[this.id] >= this.magSize) return false;
     if (!this.infinite && this.reserve[this.id] <= 0) return false;
     this.reloading = true;
     this.reloadT = 0;
@@ -408,7 +514,7 @@ export class Viewmodel {
     if (!grounded) s += 0.03;
     if (crouched) s *= 0.75;
     s += this.bloomV * (1 - this.adsT * 0.5);
-    return s;
+    return s * this.spreadMul;
   }
 
   update(dt: number, o: ViewUpdate) {
@@ -533,9 +639,9 @@ export class Viewmodel {
       }
       if (t >= 1) {
         this.reloading = false;
-        if (this.infinite) this.ammo[this.id] = d.magSize;
+        if (this.infinite) this.ammo[this.id] = this.magSize;
         else {
-          const take = Math.min(d.magSize - this.ammo[this.id], this.reserve[this.id]);
+          const take = Math.min(this.magSize - this.ammo[this.id], this.reserve[this.id]);
           this.ammo[this.id] += take;
           this.reserve[this.id] -= take;
         }

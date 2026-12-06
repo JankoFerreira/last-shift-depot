@@ -8,6 +8,7 @@ import { createAuth, type AuthEnv } from './auth/kit/index';
 import { sha256 } from './auth/kit/crypto';
 import { D1Shim } from './auth/d1';
 import { STORE_BY_ID, STARTING_COINS, type Profile } from '../src/game/store';
+import { ATT_GUNS, attId, type AttKind } from '../src/game/attachments';
 // bundled as text by esbuild (see the build:server script)
 import authSql from './auth/kit/0001_ferion_auth.sql';
 
@@ -69,7 +70,7 @@ export function createApp(dataDir: string) {
       coins: r.coins,
       wins: r.wins,
       owned: JSON.parse(r.owned || '[]'),
-      equipped: { skin: eq.skin || '', gunskin: eq.gunskin || '', pistol: eq.pistol || '', fav: eq.fav || 'rifle' },
+      equipped: { skin: eq.skin || '', gunskin: eq.gunskin || '', pistol: eq.pistol || '', fav: eq.fav || 'rifle', att: eq.att && typeof eq.att === 'object' ? eq.att : {} },
     };
   };
 
@@ -115,15 +116,28 @@ export function createApp(dataDir: string) {
     if (me.owned.includes(def.id)) return c.json({ error: 'You already own that' }, 409);
     if (!addCoins(me.id, -def.price, `store:${def.id}`)) return c.json({ error: 'Not enough coins' }, 400);
     DB.prepare('UPDATE game_profiles SET owned = ? WHERE user_id = ?').bind(JSON.stringify([...me.owned, def.id]), me.id).runSync();
-    // wear it straight away
-    const eq = { ...me.equipped, [def.kind]: def.id };
+    // wear it straight away (attachments go on their gun)
+    const eq: Record<string, unknown> =
+      def.kind === 'att' ? { ...me.equipped, att: { ...me.equipped.att, [def.weapon!]: { ...(me.equipped.att[def.weapon!] ?? {}), [def.att!]: def.tier } } } : { ...me.equipped, [def.kind]: def.id };
     DB.prepare('UPDATE game_profiles SET equipped = ? WHERE user_id = ?').bind(JSON.stringify(eq), me.id).runSync();
     return c.json(profile(me.id));
   });
   game.post('/equip', async (c) => {
-    const { slot, item } = (await c.req.json().catch(() => ({}))) as { slot?: string; item?: string };
+    const { slot, item, gun, kind, tier } = (await c.req.json().catch(() => ({}))) as { slot?: string; item?: string; gun?: string; kind?: AttKind; tier?: number };
     const me = profile(c.get('user').id)!;
     const eq = { ...me.equipped };
+    if (slot === 'att') {
+      // take an attachment off (tier 0) or swap to another tier you own
+      if (!gun || !kind || !ATT_GUNS[gun]?.[kind]) return c.json({ error: 'That doesn’t fit' }, 400);
+      const t = Number(tier) || 0;
+      if (t && !me.owned.includes(attId(gun, kind, t))) return c.json({ error: 'You don’t own that' }, 400);
+      const cur = { ...(eq.att[gun] ?? {}) };
+      if (t) cur[kind] = t;
+      else delete cur[kind];
+      eq.att = { ...eq.att, [gun]: cur };
+      DB.prepare('UPDATE game_profiles SET equipped = ? WHERE user_id = ?').bind(JSON.stringify(eq), me.id).runSync();
+      return c.json(profile(me.id));
+    }
     if (slot === 'fav') {
       if (!item || !PRIMARY_IDS.includes(item)) return c.json({ error: 'Pick one of the primary guns' }, 400);
       eq.fav = item;

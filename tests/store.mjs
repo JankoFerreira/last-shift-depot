@@ -80,7 +80,7 @@ try {
     await until(A, (m) => !!window.__lastShift.vm.mod[m], mod, 10000);
   }
   check('Scope, silencer and grip fit for 2 coins each', (await coins(A)) === 33, `coins ${await coins(A)}`);
-  check('A scope lets the gun zoom further', (await st(A, () => window.__lastShift.vm.adsFov)) < 50, `ADS FOV ${await st(A, () => window.__lastShift.vm.adsFov)}`);
+  check('A scope lets the gun zoom further', await st(A, () => window.__lastShift.vm.adsFov < window.__lastShift.vm.def.adsFov), `ADS FOV ${await st(A, () => window.__lastShift.vm.def.adsFov)} → ${await st(A, () => window.__lastShift.vm.adsFov)}`);
   check('A grip cuts recoil', (await st(A, () => window.__lastShift.vm.recoilMul)) < 1);
   await A.keyboard.press('KeyU');
   await A.waitForSelector('[data-testid=upmenu]');
@@ -120,6 +120,34 @@ try {
   await until(A, (k) => window.__lastShift.kills > k, kills0, 15000).catch(() => {});
   check('A rocket blast kills a drone', (await st(A, () => window.__lastShift.kills)) > kills0);
   await A.screenshot({ path: `${SHOTS}/store-04-rocket.png` });
+
+  // ---------------------------------------------------------------- permanent gun upgrades (a second profile)
+  const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const D = await ctx2.newPage();
+  D.on('pageerror', (e) => errors.push(String(e)));
+  await D.goto(`${URL}?test=1`);
+  await D.waitForFunction(() => !!window.__lastShift);
+  await signUp(D, NAME + 'g');
+  const mag0 = await st(D, () => window.__lastShift.vm.magOf('rifle'));
+  await D.click('[data-testid=open-store]');
+  await D.click('[data-testid=store-tab-att]');
+  await D.click('[data-testid=attgun-rifle]');
+  await D.screenshot({ path: `${SHOTS}/store-05-gun-upgrades.png` });
+  check('Each gun has scope, grip, silencer and magazine upgrades', (await D.locator('.att-row').count()) === 4);
+  check('The rifle offers four scopes', (await D.locator('[data-testid^=att-rifle-scope-]').count()) === 4);
+  await D.click('[data-testid=buy-att-rifle-mag-1]');
+  await until(D, () => window.__lastShift.vm.magOf('rifle') > 30, null, 10000);
+  check('An extended mag holds 50% more rounds', (await st(D, () => window.__lastShift.vm.magOf('rifle'))) === Math.round(mag0 * 1.5), `${mag0} → ${await st(D, () => window.__lastShift.vm.magOf('rifle'))}`);
+  await D.click('[data-testid=buy-att-rifle-scope-1]');
+  await until(D, () => window.__lastShift.vm.attOf('rifle').scope === 1, null, 10000);
+  check('A bought scope is fitted to the gun', true);
+  check('Upgrades are saved on the profile', (await st(D, () => JSON.stringify(window.__lastShift.profile.equipped.att.rifle))) === '{"mag":1,"scope":1}');
+  await D.click('[data-testid=att-rifle-scope-1] ~ .att-opt, .att-row:first-child .att-opt:first-of-type');
+  await until(D, () => !window.__lastShift.vm.attOf('rifle').scope, null, 10000);
+  check('You can take an upgrade off again', true);
+  check('Coins: 100 − 50 − 40 = 10', (await coins(D)) === 10);
+  const r2 = await st(D, () => fetch('/api/game/equip', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slot: 'att', gun: 'rifle', kind: 'scope', tier: 4 }) }).then((r) => r.status));
+  check('The server won’t fit an upgrade you haven’t bought', r2 === 400);
 } catch (e) {
   check('Store test completed without exceptions', false, String(e).slice(0, 500));
 }

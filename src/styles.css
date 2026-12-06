@@ -340,3 +340,18 @@ kbd { font-family: var(--font); font-size: 13px; color: var(--ink); border: 1px 
 .stats:has(> div:nth-child(5)) { grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .stats:has(> div:nth-child(5)) b { font-size: 24px; }
 .stats:has(> div:nth-child(5)) div { padding: 10px; }
+.gunpick { flex-wrap: wrap; }
+.gunpick button { font-size: 12px; padding: 6px 10px; }
+.att-rows { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.att-row { display: grid; grid-template-columns: 100px repeat(5, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+.att-kind { align-self: center; color: var(--amber); letter-spacing: 0.18em; font-size: 12px; }
+.att-opt { display: flex; flex-direction: column; gap: 4px; padding: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); text-align: left; }
+.att-opt.equipped { border-color: var(--amber); background: rgba(255,178,26,0.08); }
+.att-opt b { color: #fff; font-size: 14px; }
+.att-opt span { font-size: 12px; color: #a3abb5; line-height: 1.25; }
+.att-opt em { font-style: normal; font-size: 11px; letter-spacing: 0.2em; color: var(--amber); margin-top: auto; }
+.att-opt button { padding: 6px; font-size: 12px; margin-top: auto; }
+.screen.store { background: rgba(5,7,11,0.82); backdrop-filter: blur(4px); }
+.screen.store .panel { background: #0f1216; }
+.seg.tabs { grid-template-columns: repeat(5, 1fr); }
+.seg.tabs.gunpick { grid-template-columns: repeat(4, 1fr); }
