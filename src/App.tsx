@@ -451,6 +451,23 @@ export default function App() {
             <div className="bar">
               <div className="fill" style={{ width: `${hpPct}%` }} />
             </div>
+            {hud.armor && (
+              <div className="armor-row" data-testid="armor" data-armor={hud.armor.v} data-plates={hud.armor.plates ? 1 : 0} data-helm={hud.armor.helm} title={[hud.armor.vest, hud.armor.helmet].filter(Boolean).join(' · ')}>
+                <span className="ar-icon">⛨</span>
+                <div className="bar armor">
+                  <div className="fill" style={{ width: `${Math.min(100, (hud.armor.v / hud.armor.max) * 100)}%` }} />
+                </div>
+                <span className="ar-val">{hud.armor.v}</span>
+                {hud.armor.plates && <span className="ar-tag" title="Ceramic plates: stop one killing shot">PLATES</span>}
+                {hud.armor.helmMax > 0 && (
+                  <span className={`ar-helm ${hud.armor.helm ? '' : 'off'}`} title="Helmet">
+                    ⛑{Array.from({ length: hud.armor.helmMax }).map((_, i) => (
+                      <i key={i} className={i < hud.armor!.helm ? 'on' : ''} />
+                    ))}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="nades" data-testid="grenades" data-count={hud.grenades}>
               {Array.from({ length: hud.maxGrenades }).map((_, i) => (
                 <i key={i} className={i < hud.grenades ? 'on' : ''} />

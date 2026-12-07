@@ -83,6 +83,8 @@ export function createApp(dataDir: string) {
         killfx: eq.killfx || '',
         death: eq.death || '',
         dance: eq.dance || '',
+        armor: eq.armor || '',
+        helmet: eq.helmet || '',
         gcamo: eq.gcamo && typeof eq.gcamo === 'object' ? eq.gcamo : {},
         mastery: eq.mastery && typeof eq.mastery === 'object' ? eq.mastery : {},
       },
@@ -164,7 +166,7 @@ export function createApp(dataDir: string) {
       const lvl = Number(tier) || 0;
       if (!gun || !MASTERY_GUNS.includes(gun) || lvl < 0 || lvl > masteryLevel(eq.mastery[gun] ?? 0)) return c.json({ error: 'Not unlocked yet' }, 400);
       eq.gcamo = { ...eq.gcamo, [gun]: lvl };
-    } else if (slot === 'skin' || slot === 'gunskin' || slot === 'pistol') {
+    } else if (slot === 'skin' || slot === 'gunskin' || slot === 'pistol' || slot === 'armor' || slot === 'helmet') {
       if (item && (!me.owned.includes(item) || STORE_BY_ID[item]?.kind !== slot)) return c.json({ error: 'You don’t own that' }, 400);
       eq[slot] = item || '';
     } else return c.json({ error: 'Unknown slot' }, 400);

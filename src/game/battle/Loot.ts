@@ -29,7 +29,7 @@ export interface LootNet {
   a?: AttSet;
 }
 
-const RING: Record<LootKind, number> = { gun: 0xffb21a, knife: 0xd8dade, spear: 0x5fd0ff, grenade: 0xff6a3a, ammo: 0xc9a227, medkit: 0x2bff78 };
+const RING: Record<LootKind, number> = { gun: 0xffb21a, knife: 0xd8dade, spear: 0x5fd0ff, grenade: 0xff6a3a, ammo: 0xc9a227, medkit: 0x2bff78, armor: 0x5fa8ff };
 const HAND_COLORS = new Set([0x3a3f46, 0x2b3442]);
 
 export function lootLabel(it: { kind: LootKind; weapon?: WeaponId; att?: AttSet }) {
@@ -37,7 +37,7 @@ export function lootLabel(it: { kind: LootKind; weapon?: WeaponId; att?: AttSet 
     const ups = (Object.entries(it.att ?? {}) as [AttKind, number][]).filter(([, t]) => t).map(([k, t]) => attTier(k, t)?.name);
     return `${WEAPONS[it.weapon].model} ${WEAPONS[it.weapon].name}${ups.length ? ` + ${ups.join(', ')}` : ''}`;
   }
-  return { knife: 'Combat knife', spear: 'Fishing spear', grenade: 'Grenades', ammo: 'Ammo box', medkit: 'Medkit', gun: 'Gun' }[it.kind];
+  return { knife: 'Combat knife', spear: 'Fishing spear', grenade: 'Grenades', ammo: 'Ammo box', medkit: 'Medkit', armor: 'Armour plate', gun: 'Gun' }[it.kind];
 }
 
 /**
@@ -98,6 +98,16 @@ export class Loot {
       const lid = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.38), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xc9a227, emissiveIntensity: 1.2 }));
       lid.position.y = 0.17;
       inner.add(lid);
+    } else if (kind === 'armor') {
+      // a ceramic plate leaning on a little stand
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.06), new THREE.MeshStandardMaterial({ color: 0x3d4a5c, roughness: 0.45, metalness: 0.4, emissive: 0x1a3a66, emissiveIntensity: 0.6 }));
+      plate.rotation.x = -0.25;
+      plate.castShadow = true;
+      inner.add(plate);
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.08), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0x5fa8ff, emissiveIntensity: 1.4 }));
+      rim.position.set(0, 0.24, -0.06);
+      rim.rotation.x = -0.25;
+      inner.add(rim);
     } else if (kind === 'grenade') {
       const gm = new THREE.MeshStandardMaterial({ color: 0x4a5a32, roughness: 0.5 });
       for (let i = 0; i < 3; i++) {

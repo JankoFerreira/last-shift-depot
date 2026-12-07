@@ -3,8 +3,9 @@
 import type { SkinColors } from './skins';
 import { ATT_GUNS, ATT_GUN_NAMES, ATT_TIERS, attId, type AttKind, type AttSet } from './attachments';
 import { COSMETICS, CRATE_SKINS, VARIANTS, VEHICLES, type CosSlot } from './extras';
+import { HELMETS, VESTS } from './armor';
 
-export type StoreKind = 'skin' | 'gunskin' | 'pistol' | 'att' | 'gun' | 'vehicle' | 'cosmetic' | 'variant';
+export type StoreKind = 'skin' | 'gunskin' | 'pistol' | 'att' | 'gun' | 'vehicle' | 'cosmetic' | 'variant' | 'armor' | 'helmet';
 
 export interface StoreItem {
   id: string;
@@ -69,6 +70,8 @@ export const STORE: StoreItem[] = [
 for (const c of CRATE_SKINS) STORE.push({ id: c.id, kind: 'skin', name: c.name, price: 0, blurb: c.blurb, colors: c.colors, crate: true });
 for (const [id, v] of Object.entries(VEHICLES)) STORE.push({ id: `veh-${id}`, kind: 'vehicle', name: v.name, price: v.price, blurb: v.blurb });
 for (const c of COSMETICS) STORE.push({ id: c.id, kind: 'cosmetic', name: c.name, price: c.price, blurb: c.blurb, slot: c.slot, crate: c.crate });
+for (const [id, v] of Object.entries(VESTS)) STORE.push({ id, kind: 'armor', name: v.name, price: v.price, blurb: v.blurb });
+for (const [id, h] of Object.entries(HELMETS)) STORE.push({ id, kind: 'helmet', name: h.name, price: h.price, blurb: h.blurb });
 for (const [id, v] of Object.entries(VARIANTS)) STORE.push({ id: `var-${id}`, kind: 'variant', name: v.name, price: v.price, blurb: v.blurb });
 
 // gun attachments: every tier each gun can take
@@ -88,6 +91,7 @@ export const UPGRADES = {
   silencer: { name: 'Silencer', price: 2 },
   grip: { name: 'Grip', price: 2 },
   mag: { name: 'Bigger magazine', price: 2 },
+  armor: { name: 'Armour plates', price: 10 },
 } as const;
 export type UpgradeId = keyof typeof UPGRADES;
 
@@ -110,6 +114,9 @@ export interface Profile {
     killfx: string;
     death: string;
     dance: string;
+    /** body armour and helmet you wear ('' for none) */
+    armor: string;
+    helmet: string;
     /** mastery camo level chosen per gun */
     gcamo: Record<string, number>;
     /** kills per gun (server-counted) */

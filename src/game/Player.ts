@@ -59,6 +59,8 @@ export class Player {
   slideT = 0;
   height = PLAYER.height;
   speedMul = 1;
+  /** body armour weight (juggernaut is slower) */
+  weight = 1;
   private crouchWas = false;
 
   get eyeY() {
@@ -134,7 +136,7 @@ export class Player {
     const wx = fx * cos + fz * sin;
     const wz = -fx * sin + fz * cos;
     this.sprinting = (input.down('ShiftLeft') || input.down('ShiftRight')) && fz < 0 && !this.crouched && this.speedMul >= 0.99;
-    let speed = (this.sprinting ? PLAYER.sprint : PLAYER.walk) * this.speedMul;
+    let speed = (this.sprinting ? PLAYER.sprint : PLAYER.walk) * this.speedMul * this.weight;
     if (this.crouched) speed = Math.min(speed, PLAYER.crouchSpeed);
     const sliding = this.slideT > 0;
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PLATE_PICKUP } from '../armor';
 import { ATT_GUNS, ATT_KINDS, type AttSet } from '../attachments';
 import { COS_BY_ID, MASTERY_GUNS } from '../extras';
 import { Vehicles } from './Vehicles';
@@ -397,6 +398,7 @@ export class Battle {
   /** Don't waste a medkit at full health or grenades when full. */
   private wants(kind: LootKind) {
     if (kind === 'medkit') return this.g.player.health < PLAYER.maxHealth;
+    if (kind === 'armor') return this.g.armorS.armor < this.g.armorMax - 0.5;
     if (kind === 'grenade') return this.g.grenades < MAX_GRENADES;
     if (kind === 'knife') return !this.g.vm.has('knife');
     if (kind === 'spear') return this.g.vm.ammo.spear < WEAPONS.spear.magSize;
@@ -410,7 +412,7 @@ export class Battle {
     if (tr) return this.digId === tr.id && this.digT > 0 ? `Digging… ${Math.round((this.digT / DIG_TIME) * 100)}%` : 'Hold E  Dig for treasure';
     const it = this.loot.nearest(this.g.player.pos);
     if (!it) return '';
-    if (!this.wants(it.kind)) return it.kind === 'medkit' ? 'Health full' : `${lootLabel(it)} (full)`;
+    if (!this.wants(it.kind)) return it.kind === 'medkit' ? 'Health full' : it.kind === 'armor' ? 'Armour full' : `${lootLabel(it)} (full)`;
     return `E  Pick up ${lootLabel(it)}`;
   }
 
@@ -429,6 +431,9 @@ export class Battle {
     if (kind === 'medkit') {
       g.player.health = Math.min(PLAYER.maxHealth, g.player.health + 50);
       g.popupText('+50 HEALTH');
+    } else if (kind === 'armor') {
+      g.addArmor(PLATE_PICKUP);
+      g.popupText(`+${PLATE_PICKUP} ARMOUR`);
     } else if (kind === 'grenade') {
       g.grenades = Math.min(MAX_GRENADES, g.grenades + 2);
       g.popupText('+2 GRENADES');
@@ -630,6 +635,7 @@ export class Battle {
     g.player.health = PLAYER.maxHealth;
     g.invulnT = 2;
     g.grenades = 0;
+    g.resetArmor();
     g.vm.setBattleLoadout();
     g.showBanner('BACK IN', 'Pistol and 7 rounds. Make them count.', 2);
   }
@@ -648,7 +654,7 @@ export class Battle {
         this.lastHead = !!d.head;
         const f = new THREE.Vector3(...(d.f as V3));
         const knock = g.player.pos.clone().sub(f).setY(0).normalize().multiplyScalar(1.5);
-        g.hurt(d.dmg as number, f, knock, from);
+        g.hurt(d.dmg as number, f, knock, from, false, d.head ? 'head' : '');
         break;
       }
       case 'adreq':
@@ -891,7 +897,7 @@ export class Battle {
         this.lastWeapon = t.item as never;
         const knock = me.clone().sub(at).normalize().multiplyScalar(6 * (1 - d / blast.r)).setY(3.5);
         g.invulnT = 0;
-        g.hurt(blast.dmg * (1 - (d / blast.r) * 0.7), at, knock, owner);
+        g.hurt(blast.dmg * (1 - (d / blast.r) * 0.7), at, knock, owner, false, 'blast');
       }
     } else {
       g.audio.play(t.item === 'bear' ? 'clang' : 'stab', { pos: at, volume: 0.9 });

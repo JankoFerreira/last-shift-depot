@@ -6,6 +6,7 @@ import type { Target } from './Enemies';
 import { MODEL_BUILDERS, type WeaponId } from './weapons';
 import { MASTERY_CAMOS, type VehicleId } from './extras';
 import { vehicleModel } from './battle/Vehicles';
+import { addHelmet, addVest, type GearMeshes } from './armorModels';
 
 /** Network snapshot of a player, sent ~15 times a second. */
 export interface PState {
@@ -27,6 +28,9 @@ export interface PState {
   vh?: [string, number, number, number, number, number, number, number]; // vehicle: kind, x, y, z, yaw, pitch, roll, driving
   dr?: [number, number, number]; // attack drone
   em?: string; // dancing
+  av?: string; // vest: k kevlar, p plate carrier, j juggernaut
+  ar?: number; // armour left, 0..1
+  hm?: string; // helmet still on: b ballistic, t titan
 }
 
 const SPH = [
@@ -83,6 +87,31 @@ export class RemotePlayer {
     const visor = c ? c.visor : this.color;
     P.visor.emissive.setHex(visor);
     P.core.emissive.setHex(visor);
+  }
+
+  /** armour left 0..1 (shooters get a blue hitmarker while it's up) */
+  armorFrac = 0;
+  private vestCode = '';
+  private helmCode = '';
+  private vestMesh: GearMeshes | null = null;
+  private helmMesh: GearMeshes | null = null;
+  private setGear(s: PState) {
+    const P = this.parts;
+    const av = s.av ?? '';
+    if (av !== this.vestCode) {
+      for (const o of this.vestMesh?.all ?? []) o.parent?.remove(o);
+      P.torso.scale.setScalar(1);
+      this.vestMesh = av ? addVest(P, av) : null;
+      this.vestCode = av;
+    }
+    this.armorFrac = s.ar ?? 0;
+    for (const o of this.vestMesh?.plates ?? []) o.visible = this.armorFrac > 0;
+    const hm = s.hm ?? '';
+    if (hm !== this.helmCode) {
+      for (const o of this.helmMesh?.all ?? []) o.parent?.remove(o);
+      this.helmMesh = hm ? addHelmet(P, hm) : null;
+      this.helmCode = hm;
+    }
   }
 
   gunSkin = '';
@@ -214,6 +243,7 @@ export class RemotePlayer {
     if (s.lv !== undefined) this.lives = s.lv;
     if ((s.sk ?? '') !== this.skin) this.applySkin(s.sk ?? '');
     this.showGun(s.w, s.gs ?? '', s.gc ?? 0);
+    this.setGear(s);
     this.veh = s.vh;
     if ((s.em ?? '') !== this.emote) {
       this.emote = s.em ?? '';

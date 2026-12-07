@@ -324,3 +324,17 @@ tests/playtest.mjs   automated solo playtest
 tests/coop.mjs       two-browser co-op test
 tests/battle.mjs     two-browser battle test
 ```
+
+## Body armour
+
+Bought in the store (ARMOUR tab), worn in battles and co-op, and visible to everyone.
+
+| Item | Coins | What it does |
+| --- | --- | --- |
+| Kevlar Vest | 350 | 50 armour every life, soaks 50% of body hits |
+| Plate Carrier | 1,200 | 100 armour, soaks 60%, ceramic plates stop one killing shot (railgun included), then shatter |
+| Juggernaut Suit | 3,000 | 200 armour, soaks 70%, plates, explosions do half, 10% slower |
+| Ballistic Helmet | 500 | headshots do 40% less and your vest helps; off after 2 headshots |
+| Titan Face Shield | 1,400 | headshots do 55% less; off after 3 headshots |
+
+Headshots skip your armour unless you wear a helmet. In a match, U then 6 refills armour, plates and helmet for 10 coins (15 s cooldown); blue plates on the map (and in airdrops) give +25, up to 50 without a vest. Shooters get a blue hitmarker while their target's armour is up. The maths lives in `src/game/armor.ts`; `npm run test:armor` (needs `DATA_DIR`) checks it end to end.

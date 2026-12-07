@@ -376,6 +376,7 @@ function make(b: Biome): FieldDef {
     loot.push({ kind: 'medkit', pos: v(s.x + 0.8, g(s.x, s.z) + top, s.z + 0.6), respawn: 45 });
     loot.push({ kind: i % 2 ? 'ammo' : 'grenade', pos: v(s.x - 0.8, g(s.x, s.z) + top, s.z - 0.6), respawn: 60 });
     if (i % 2 === 0) loot.push({ kind: 'gun', weapon: guns[(i / 2) % guns.length], pos: v(s.x, g(s.x, s.z) + top, s.z), respawn: 0 });
+    else if (i % 4 === 1) loot.push({ kind: 'armor', pos: v(s.x, g(s.x, s.z) + top, s.z), respawn: 60 });
   });
   for (const [kind, weapon, x, z, respawn] of b.extraLoot) loot.push({ kind, weapon, pos: v(x, g(x, z), z), respawn });
 
@@ -431,6 +432,8 @@ function centrePileAt(c: THREE.Vector3): LootSpawn[] {
     out.push({ kind: i % 2 ? 'ammo' : 'grenade', pos: v(c.x + Math.cos(a) * 2.2, c.y, c.z + Math.sin(a) * 2.2), respawn: 0 });
   }
   out.push({ kind: 'medkit', pos: v(c.x, c.y, c.z), respawn: 60 });
+  out.push({ kind: 'armor', pos: v(c.x + 3, c.y, c.z + 3), respawn: 50 });
+  out.push({ kind: 'armor', pos: v(c.x - 3, c.y, c.z - 3), respawn: 50 });
   return out;
 }
 

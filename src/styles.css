@@ -405,3 +405,16 @@ kbd { font-family: var(--font); font-size: 13px; color: var(--ink); border: 1px 
 .m-camo { width: 30px; height: 30px; padding: 0; font-size: 12px; font-weight: 700; color: #111; border: 1px solid rgba(255,255,255,0.2); }
 .m-camo.sel { outline: 2px solid var(--amber); }
 .mastery-row > button:last-child { font-size: 11px; padding: 6px 8px; }
+
+/* ---------------------------------------------------------------- body armour */
+.hitmarker.armor i { background: #7fc0ff; box-shadow: 0 0 5px rgba(95, 168, 255, 0.9); }
+.armor-row { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+.armor-row .ar-icon { color: #7fc0ff; font-size: 13px; width: 14px; text-align: center; }
+.armor-row .bar.armor { flex: 1; height: 6px; margin: 0; }
+.armor-row .bar.armor .fill { background: linear-gradient(90deg, #3d7fe0, #8fd0ff); box-shadow: 0 0 6px rgba(95, 168, 255, 0.6); }
+.armor-row .ar-val { font: 700 12px var(--mono, monospace); color: #bfe0ff; min-width: 24px; text-align: right; }
+.armor-row .ar-tag { font: 700 9px/1 var(--mono, monospace); letter-spacing: 0.08em; color: #0b1a2e; background: #8fd0ff; padding: 2px 4px; border-radius: 2px; }
+.armor-row .ar-helm { display: inline-flex; align-items: center; gap: 2px; color: #bfe0ff; font-size: 12px; }
+.armor-row .ar-helm.off { opacity: 0.35; }
+.armor-row .ar-helm i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); }
+.armor-row .ar-helm i.on { background: #8fd0ff; }

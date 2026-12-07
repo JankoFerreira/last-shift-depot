@@ -40,7 +40,7 @@ const MAX_CALLS = 30;
 const MAX_MASTERY_KILLS = 80;
 const PREMIUM = ['warden', 'phantom', 'reaper', 'hydra', 'tempest', 'arc'];
 const PREMIUM_SWAP = 5;
-const UPGRADE_PRICES = { swap: 1, scope: 2, silencer: 2, grip: 2, mag: 2 };
+const UPGRADE_PRICES = { swap: 1, scope: 2, silencer: 2, grip: 2, mag: 2, armor: 10 };
 const MAX_UPGRADES = 40;
 
 // ---------------------------------------------------------------- profiles and coins (SQLite)

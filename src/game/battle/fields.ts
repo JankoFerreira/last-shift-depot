@@ -7,7 +7,7 @@ import { rng } from './terrain';
 import type { AnimalKind } from './Animals';
 import { canyonField, frostField, townField } from './biomes';
 
-export type LootKind = 'gun' | 'knife' | 'spear' | 'grenade' | 'ammo' | 'medkit';
+export type LootKind = 'gun' | 'knife' | 'spear' | 'grenade' | 'ammo' | 'medkit' | 'armor';
 
 export interface LootSpawn {
   kind: LootKind;
@@ -67,6 +67,9 @@ function centrePile(c: THREE.Vector3): LootSpawn[] {
     out.push({ kind: i % 2 ? 'grenade' : 'ammo', pos: v(c.x + Math.cos(a) * 8.6, c.y, c.z + Math.sin(a) * 8.6), respawn: 0 });
   }
   out.push({ kind: 'medkit', pos: v(c.x, c.y + 0.9, c.z), respawn: 60 });
+  // armour plates
+  out.push({ kind: 'armor', pos: v(c.x + 3, c.y, c.z + 3), respawn: 50 });
+  out.push({ kind: 'armor', pos: v(c.x - 3, c.y, c.z - 3), respawn: 50 });
   return out;
 }
 
@@ -115,6 +118,10 @@ function emberField(): FieldDef {
     ['medkit', s(95), s(40), 45],
     ['medkit', s(-120), s(-10), 45],
     ['medkit', s(20), s(-70) - 10, 45],
+    ['armor', s(-58) - 1, s(18) + 1, 60],
+    ['armor', s(78) - 1, s(-8) + 1.5, 60],
+    ['armor', s(-125) + 1, s(-30) + 1, 60],
+    ['armor', s(-20) - 1, s(130) + 1, 60],
     ['ammo', s(-58) + 1, s(18) - 1, 60],
     ['ammo', s(78) + 1, s(-8) - 1.5, 60],
     ['ammo', s(-60) - 1, s(-44) - 1.5, 60],

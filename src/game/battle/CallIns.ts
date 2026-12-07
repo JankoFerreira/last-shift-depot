@@ -176,6 +176,8 @@ export class CallIns {
     this.b.dropItem('medkit', undefined, at(-1.4, 0));
     this.b.dropItem('ammo', undefined, at(0, 1.4));
     this.b.dropItem('grenade', undefined, at(0, -1.4));
+    this.b.dropItem('armor', undefined, at(1.4, 1.4));
+    this.b.dropItem('armor', undefined, at(-1.4, -1.4));
   }
 
   // ---------------------------------------------------------------- mortar strikes (everyone runs them)

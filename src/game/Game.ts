@@ -28,6 +28,7 @@ import { Rockets, ROCKET_SPEC } from './Rockets';
 import { attTier, ATT_GUNS } from './attachments';
 import { COS_BY_ID, MASTERY_CAMOS, MASTERY_GUNS, MASTERY_LEVELS } from './extras';
 import { STORE_BY_ID, UPGRADES, UpgradeId } from './store';
+import { ARMOR_REFILL_PRICE, BARE_ARMOR, HELMETS, VESTS, armorHit, type ArmorState, type HelmetId, type VestId } from './armor';
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'intermission' | 'victory' | 'gameover';
 type SpawnType = 'rusher' | 'heavy' | 'robot';
@@ -46,6 +47,8 @@ export interface TeamMember {
 export interface HudState {
   state: GameState;
   health: number;
+  /** body armour: points, max, plates intact, helmet hits left */
+  armor: { v: number; max: number; plates: boolean; helm: number; helmMax: number; vest: string; helmet: string } | null;
   ammo: number;
   magSize: number;
   reloading: boolean;
@@ -565,6 +568,14 @@ export class Game {
       case 'start':
         if (!this.isHost) this.start(d.diff as DifficultyId, this.primary, d.arena as number);
         break;
+      case 'shatter':
+      case 'helmoff': {
+        const at = fromV3(d.p as V3).setY((d.p as V3)[1] + (d.t === 'shatter' ? 1.2 : 1.7));
+        this.effects.sparksAt(at, 0x9fc8ff, d.t === 'shatter' ? 24 : 12);
+        this.audio.play('clang', { pos: at, volume: 0.9, rate: d.t === 'shatter' ? 0.7 : 1.2 });
+        if (performance.now() - (this.pvpHitAt.get(from) ?? -1e9) < 1500) this.popupText(d.t === 'shatter' ? 'PLATES BROKEN!' : 'HELMET OFF!');
+        break;
+      }
       case 'p': {
         const r = this.remotes.get(from);
         if (r) {
@@ -699,6 +710,7 @@ export class Game {
     this.player.reset(at.clone(), Math.atan2(at.x - f.centre.x, at.z - f.centre.z));
     this.battle.spawnPos.copy(at);
     this.player.health = PLAYER.maxHealth;
+    this.resetArmor();
     this.vm.reset();
     this.vm.scene.visible = true;
     this.dying = false;
@@ -770,7 +782,7 @@ export class Game {
     this.audio.play('hit', { volume: 0.7 });
   }
   /** Damage the local player. `silent` is for damage over time (lava): no invulnerability window. */
-  hurt(dmg: number, from: THREE.Vector3, knock: THREE.Vector3, by = '', silent = false) {
+  hurt(dmg: number, from: THREE.Vector3, knock: THREE.Vector3, by = '', silent = false, kind: '' | 'head' | 'blast' = '') {
     if (this.battle && by) this.battle.lastAttacker = by;
     if (silent) {
       if (this.dead || this.dying || this.debug.invulnerable) return;
@@ -779,7 +791,42 @@ export class Game {
       if (this.player.health <= 0) this.die();
       return;
     }
-    this.onLocalHit(dmg, from, knock);
+    this.onLocalHit(dmg, from, knock, kind);
+  }
+
+  // ---------------------------------------------------------------- body armour
+  armorS: ArmorState = { armor: 0, plates: false, helm: 0 };
+  /** when I last shot each player (for the 'plates broken' callout) */
+  private pvpHitAt = new Map<string, number>();
+  private armorCd = 0;
+  /** The vest you're wearing (bought in the store), if any. */
+  get vest() {
+    const id = this.profile?.equipped.armor as VestId | undefined;
+    return id && VESTS[id] && this.profile!.owned.includes(id) ? VESTS[id] : null;
+  }
+  get helmet() {
+    const id = this.profile?.equipped.helmet as HelmetId | undefined;
+    return id && HELMETS[id] && this.profile!.owned.includes(id) ? HELMETS[id] : null;
+  }
+  get armorMax() {
+    return this.vest?.armor ?? BARE_ARMOR;
+  }
+  /** A fresh life: your vest, plates and helmet are back. */
+  resetArmor() {
+    const v = this.vest;
+    this.armorS = { armor: v?.armor ?? 0, plates: !!v?.plates, helm: this.helmet?.hits ?? 0 };
+    this.player.weight = v?.weight ?? 1;
+  }
+  refillArmor() {
+    const v = this.vest;
+    this.armorS = { armor: this.armorMax, plates: !!v?.plates, helm: this.helmet?.hits ?? 0 };
+  }
+  /** Armour plate pickup. Returns false if you're already full. */
+  addArmor(n: number) {
+    if (this.armorS.armor >= this.armorMax - 0.5) return false;
+    this.armorS.armor = Math.min(this.armorMax, this.armorS.armor + n);
+    this.emit(true);
+    return true;
   }
 
   // ---------------------------------------------------------------- arenas
@@ -856,6 +903,7 @@ export class Game {
     this.overdrive = 0;
     this.overdriveT = 0;
     this.player.health = PLAYER.maxHealth;
+    this.resetArmor();
     this.enterArena();
     this.requestLock();
     this.requestFullscreen();
@@ -1381,7 +1429,10 @@ export class Game {
       else if (pI < 3) this.effects.tracer(muzzle, end, this.tracerColor(this.profile?.equipped.tracer));
     }
     if (firstEnd && this.coop) this.net!.all({ t: 'shot', e: v3(firstEnd), w: def.id, q: quiet ? 1 : 0 });
-    for (const [id, dmg] of pvp) this.net!.to(id, { t: 'bhit', dmg: +dmg.toFixed(1), head: anyHead, w: def.id, f: v3(origin) });
+    for (const [id, dmg] of pvp) {
+      this.net!.to(id, { t: 'bhit', dmg: +dmg.toFixed(1), head: anyHead, w: def.id, f: v3(origin) });
+      this.pvpHitAt.set(id, performance.now());
+    }
     if (anyHit) {
       this.hits++;
       if (anyHead) {
@@ -1389,7 +1440,7 @@ export class Game {
         this.audio.play('headshot', { volume: 0.8 });
       }
       this.audio.play('hit', { volume: anyKill ? 0.9 : 0.7, rate: anyKill ? 0.8 : 1 });
-      this.showHitmarker(anyKill, anyHead);
+      this.showHitmarker(anyKill, anyHead, [...pvp.keys()].some((id) => (this.remotes.get(id)?.armorFrac ?? 0) > 0));
     }
     this.emit(true);
   }
@@ -1484,7 +1535,7 @@ export class Game {
     const rocket = vm.def.mode === 'rocket';
     const primary = vm.slots.find((s) => !['pistol', 'viper', 'needle', 'magnum', 'knife', 'spear'].includes(s));
     const coins = this.net?.account?.coins ?? 0;
-    const priceOf = (id: UpgradeId) => (id === 'swap' && STORE_GUNS.includes(fav) ? 5 : UPGRADES[id].price);
+    const priceOf = (id: UpgradeId) => (id === 'swap' && STORE_GUNS.includes(fav) ? 5 : id === 'armor' ? ARMOR_REFILL_PRICE : UPGRADES[id].price);
     const opt = (id: UpgradeId, key: string, label: string, why: string) => ({ id, key, label, price: priceOf(id), why: why || (coins < priceOf(id) ? 'Not enough coins' : '') });
     return [
       opt('swap', '1', `Swap to ${WEAPONS[fav].name}`, !primary ? 'Pick up a gun first' : primary === fav ? 'Already your favourite' : ''),
@@ -1493,6 +1544,12 @@ export class Game {
         const name = t ? attTier(k, t)!.name : UPGRADES[k].name;
         return opt(k, String(i + 2), name, !gun || rocket ? 'Needs a gun' : !t ? (ATT_GUNS[vm.id]?.[k] ? 'Already the best' : 'Doesn’t fit this gun') : '');
       }),
+      opt(
+        'armor',
+        '6',
+        `Armour plates (to ${this.armorMax}${this.vest?.plates ? ' + plates' : ''})`,
+        this.armorCd > 0 ? `Ready in ${Math.ceil(this.armorCd)}s` : this.armorS.armor >= this.armorMax - 0.5 && this.armorS.plates === !!this.vest?.plates && this.armorS.helm === (this.helmet?.hits ?? 0) ? 'Armour full' : '',
+      ),
     ];
   }
 
@@ -1504,7 +1561,11 @@ export class Game {
     }
     const err = await this.net!.buy(`up:${id}`);
     if (err) return this.upNote(err);
-    if (id === 'swap') {
+    if (id === 'armor') {
+      this.refillArmor();
+      this.armorCd = 15;
+      this.upNote('Armour refilled');
+    } else if (id === 'swap') {
       const fav = (this.profile?.equipped.fav || 'rifle') as WeaponId;
       this.vm.give(fav);
       this.vm.switchTo(this.vm.slots.indexOf(fav));
@@ -1533,7 +1594,7 @@ export class Game {
       else this.upMenu = !this.upMenu;
     }
     if (!this.upMenu) return false;
-    const map: Record<string, UpgradeId> = { Digit1: 'swap', Digit2: 'scope', Digit3: 'silencer', Digit4: 'grip', Digit5: 'mag' };
+    const map: Record<string, UpgradeId> = { Digit1: 'swap', Digit2: 'scope', Digit3: 'silencer', Digit4: 'grip', Digit5: 'mag', Digit6: 'armor' };
     for (const [k, id] of Object.entries(map)) if (inp.pressed.has(k)) this.buyUpgrade(id);
     return true;
   }
@@ -1599,12 +1660,16 @@ export class Game {
     this.onBlast(b.pos, by, 220, 5.5);
   }
 
-  private showHitmarker(kill: boolean, head: boolean) {
+  private showHitmarker(kill: boolean, head: boolean, armor = false) {
     const el = this.dom?.hitmarker;
     if (!el) return;
-    el.classList.remove('show', 'kill', 'head');
+    el.classList.remove('show', 'kill', 'head', 'armor');
     void el.offsetWidth;
     el.classList.add('show');
+    if (armor && !kill) {
+      el.classList.add('armor');
+      this.audio.play('ding', { volume: 0.25, rate: 1.6 });
+    }
     if (kill) el.classList.add('kill');
     if (head) el.classList.add('head');
   }
@@ -1694,7 +1759,7 @@ export class Game {
         const knock = self.clone().sub(p).normalize().multiplyScalar(6 * (1 - d / radius)).setY(3);
         this.battle.lastWeapon = 'blast';
         this.invulnT = 0;
-        this.hurt(amount, p, knock, owner && owner !== this.localId ? owner : '');
+        this.hurt(amount, p, knock, owner && owner !== this.localId ? owner : '', false, 'blast');
       }
       if (this.isHost) {
         this.enemies.blast(p, radius, dmg * 0.75);
@@ -1725,9 +1790,24 @@ export class Game {
     else this.net?.to(id, { t: 'dmg', a: +dmg.toFixed(1), f: v3(from), k: v3(knock) });
   }
 
-  private onLocalHit(dmg: number, from: THREE.Vector3, knock: THREE.Vector3) {
+  private onLocalHit(dmg: number, from: THREE.Vector3, knock: THREE.Vector3, kind: '' | 'head' | 'blast' = '') {
     if (this.invulnT > 0 || this.dying || this.dead || this.state === 'menu' || this.state === 'intermission') return;
-    if (!this.debug.invulnerable) this.player.health = Math.max(0, this.player.health - dmg);
+    if (!this.debug.invulnerable) {
+      const r = armorHit(this.armorS, this.vest, this.helmet, dmg, this.player.health, kind);
+      if (r.absorbed > 0) this.audio.play('clang', { volume: 0.35, rate: 1.4 });
+      if (r.saved) {
+        this.popupText('PLATES SHATTERED!');
+        this.audio.play('clang', { volume: 1, rate: 0.7 });
+        this.effects.sparksAt(this.player.pos.clone().setY(this.player.pos.y + 1.2), 0x9fc8ff, 24);
+        this.net?.all({ t: 'shatter', p: v3(this.player.pos) });
+      }
+      if (r.helmOff) {
+        this.popupText('HELMET KNOCKED OFF');
+        this.net?.all({ t: 'helmoff', p: v3(this.player.pos) });
+      }
+      dmg = r.health;
+      this.player.health = Math.max(0, this.player.health - dmg);
+    }
     this.invulnT = 0.25;
     this.hurtFx = Math.min(1, this.hurtFx + dmg / 30 + 0.3);
     this.player.vel.x += knock.x * 0.6;
@@ -1903,6 +1983,9 @@ export class Game {
       vh: this.battle?.vehicles.net(),
       dr: this.battle?.calls.dronePos(),
       em: this.battle?.emote ? this.battle.emote.kind : undefined,
+      av: this.vest?.code,
+      ar: this.armorS.armor > 0 ? +(this.armorS.armor / this.armorMax).toFixed(2) : undefined,
+      hm: this.armorS.helm > 0 ? this.helmet?.code : undefined,
     };
     this.net!.all({ t: 'p', s });
   }
@@ -1998,6 +2081,7 @@ export class Game {
       this.player.update(dt, this.idleInput, this.world.colliders, false);
     }
     if (this.upMsgT > 0 && (this.upMsgT -= dt) <= 0) this.upMsg = '';
+    if (this.armorCd > 0) this.armorCd -= dt;
     this.upHintT = Math.max(0, this.upHintT - dt);
     const bt = this.battle;
     const menuKeys = canAct && (this.handleUpgradeKeys() || (!!bt && !this.upMenu && bt.calls.handleKeys(inp)));
@@ -2090,6 +2174,7 @@ export class Game {
         this.player.reset(this.world.playerStart.clone().add(this.spawnOffset()), this.world.playerYaw);
         this.player.health = PLAYER.maxHealth;
         this.invulnT = 2;
+        this.resetArmor();
         this.vm.reset();
         this.showBanner('BACK IN THE FIGHT', '', 1.5);
       }
@@ -2294,6 +2379,7 @@ export class Game {
     return {
       state: this.state,
       health: Math.ceil(this.player.health),
+      armor: this.armorS.armor > 0 || this.vest || this.helmet ? { v: Math.ceil(this.armorS.armor), max: this.armorMax, plates: this.armorS.plates, helm: this.armorS.helm, helmMax: this.helmet?.hits ?? 0, vest: this.vest?.name ?? '', helmet: this.helmet?.name ?? '' } : null,
       ammo: this.vm.currentAmmo,
       magSize: this.vm.magSize,
       reloading: this.vm.reloading,

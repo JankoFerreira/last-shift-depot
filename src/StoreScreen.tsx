@@ -5,7 +5,7 @@ import { swatchUrl } from './game/skins';
 import { COSMETICS, CRATE_PRICE, MASTERY_CAMOS, MASTERY_GUNS, MASTERY_LEVELS, masteryLevel, type CosSlot } from './game/extras';
 import { ATT_GUNS, ATT_GUN_NAMES, ATT_KINDS, ATT_TIERS, attId, type AttKind } from './game/attachments';
 
-type Tab = 'skin' | 'gunskin' | 'pistol' | 'gun' | 'att' | 'fav' | 'garage' | 'looks' | 'crates' | 'mastery';
+type Tab = 'skin' | 'gunskin' | 'pistol' | 'gun' | 'armor' | 'att' | 'fav' | 'garage' | 'looks' | 'crates' | 'mastery';
 const KIND_LABEL: Record<AttKind, string> = { scope: 'SCOPE', grip: 'GRIP', silencer: 'SILENCER', mag: 'MAGAZINE' };
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -78,8 +78,8 @@ function BuyCard({ it, p, busy, act, on, preview }: { it: StoreItem; p: Profile 
       <b>{it.name}</b>
       <span>{it.blurb}</span>
       {owned ? (
-        it.kind === 'cosmetic' ? (
-          on ? <em>EQUIPPED</em> : <button disabled={!!busy} onClick={() => act(it.id, '/equip', { slot: it.slot, item: it.id })}>EQUIP</button>
+        it.kind === 'cosmetic' || it.kind === 'armor' || it.kind === 'helmet' ? (
+          on ? <em>EQUIPPED</em> : <button data-testid={`equip-${it.id}`} disabled={!!busy} onClick={() => act(it.id, '/equip', { slot: it.slot ?? it.kind, item: it.id })}>EQUIP</button>
         ) : (
           <em>OWNED</em>
         )
@@ -151,6 +151,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
               ['skin', 'SKINS'],
               ['gunskin', 'GUN SKINS'],
               ['gun', 'PREMIUM GUNS'],
+              ['armor', 'ARMOUR'],
               ['pistol', 'PISTOLS'],
               ['att', 'GUN UPGRADES'],
               ['fav', 'FAVOURITE GUN'],
@@ -215,6 +216,24 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                 );
               })}
             </div>
+          </>
+        ) : tab === 'armor' ? (
+          <>
+            <p className="tag">You wear it in battles and co-op, and everyone can see it. Armour soaks part of every body hit; ceramic plates stop one shot that would have killed you (railgun included), then shatter. Headshots skip your armour unless you wear a helmet. In a match: U then 6 refills everything for ◉ 10, and blue plates on the map give +25.</p>
+            {(['armor', 'helmet'] as const).map((slot) => (
+              <div key={slot} className="looks-row">
+                <div className="att-kind">{slot === 'armor' ? 'BODY ARMOUR' : 'HELMETS'}</div>
+                <div className="store-grid">
+                  <button className={`sitem ${p && !p.equipped[slot] ? 'equipped' : ''}`} data-testid={`unequip-${slot}`} disabled={!!busy || !p?.equipped[slot]} onClick={() => act('none', '/equip', { slot, item: '' })}>
+                    <b>None</b>
+                    <span>{slot === 'armor' ? 'Fastest. Pick up plates for up to 50 armour.' : 'Headshots do full damage.'}</span>
+                  </button>
+                  {STORE.filter((i) => i.kind === slot).map((it) => (
+                    <BuyCard key={it.id} it={it} p={p} busy={busy} act={act} on={p?.equipped[slot] === it.id} />
+                  ))}
+                </div>
+              </div>
+            ))}
           </>
         ) : tab === 'garage' ? (
           <>
