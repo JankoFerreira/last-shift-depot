@@ -182,9 +182,9 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
             {tab === 'pistol' && (
               <button className={`sitem ${p && !p.equipped.pistol ? 'equipped' : ''}`} disabled={!!busy} onClick={() => act('none', '/equip', { slot: 'pistol', item: '' })}>
                 <div className="sw pistol">
-                  <b>34</b>
+                  <b>28</b>
                   <small>dmg</small>
-                  <b>600</b>
+                  <b>420</b>
                   <small>rpm</small>
                 </div>
                 <b>Nightjar P-12</b>

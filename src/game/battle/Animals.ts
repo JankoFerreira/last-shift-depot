@@ -202,10 +202,11 @@ export class Animals {
   }
 
   /** Create the herd for a field (same ids on every client). */
-  populate(fieldId: string) {
-    const r = rng(fieldId === 'ember' ? 404 : 405);
-    const want: [AnimalKind, number][] =
-      fieldId === 'ember'
+  populate(fieldId: string, wantIn?: [AnimalKind, number][]) {
+    const r = rng(fieldId === 'ember' ? 404 : fieldId.length * 97 + 405);
+    const want: [AnimalKind, number][] = wantIn
+      ? wantIn
+      : fieldId === 'ember'
         ? [
             ['lion', 9],
             ['bear', 7],

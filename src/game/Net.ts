@@ -265,15 +265,20 @@ export class Net {
   }
 
   /** Send to everyone else in the room. */
+  /** extra fields stamped on every relayed message (battle: which map we're on) */
+  stamp: (() => Record<string, unknown>) | null = null;
+  private st(d: NetMsg): NetMsg {
+    return this.stamp ? ({ ...this.stamp(), ...d } as NetMsg) : d;
+  }
   all(d: NetMsg) {
-    if (this.inRoom) this.raw({ t: 'relay', to: 'all', d });
+    if (this.inRoom) this.raw({ t: 'relay', to: 'all', d: this.st(d) });
   }
   /** Send to the host (no-op if we are the host). */
   host(d: NetMsg) {
-    if (this.inRoom && !this.isHost) this.raw({ t: 'relay', to: 'host', d });
+    if (this.inRoom && !this.isHost) this.raw({ t: 'relay', to: 'host', d: this.st(d) });
   }
   to(id: string, d: NetMsg) {
-    if (this.inRoom) this.raw({ t: 'relay', to: id, d });
+    if (this.inRoom) this.raw({ t: 'relay', to: id, d: this.st(d) });
   }
 
   close() {

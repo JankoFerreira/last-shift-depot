@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { ATT_GUNS, ATT_KINDS, type AttSet } from '../attachments';
 import type { Game } from '../Game';
 import type { NetMsg } from '../Net';
 import { GUNS, PISTOLS, WEAPONS, WeaponId, buildSpearProp } from '../weapons';
 import { PLAYER } from '../Player';
 import { Loot, LootNet, lootLabel } from './Loot';
-import type { FieldDef, LootKind } from './fields';
+import { fields as allFields, type FieldDef, type LootKind } from './fields';
 import { emberEnv, updateEmber } from './emberIsland';
 import { Placeables, Placed, PlacedNet } from './Placeables';
 import { MapView, MapPlayer } from './MapView';
@@ -45,6 +46,23 @@ export interface BuildHud {
 }
 
 const DIG_TIME = 2.5;
+/** every 7 minutes of fighting the map breaks apart and everyone drops into the next one */
+export const MAP_TIME = 420;
+const CRACK_TIME = 20;
+const DROP_HEIGHT = 70;
+/** messages about things that belong to one map (ignored if they arrive after a map change) */
+const MAP_BOUND = new Set(['loot', 'loot+', 'taken', 'take', 'drop', 'trs', 'trdug', 'dig', 'ani', 'ahit', 'adead', 'placed', 'trap', 'spear']);
+
+/** Only keep attachment tiers that gun can actually take. */
+function sanitizeAtt(gun: string, a: unknown): AttSet | undefined {
+  if (!a || typeof a !== 'object') return undefined;
+  const out: AttSet = {};
+  for (const k of ATT_KINDS) {
+    const t = Number((a as Record<string, unknown>)[k]) || 0;
+    if (t && ATT_GUNS[gun]?.[k]?.includes(t)) out[k] = t;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 
 /** A small dug-over mound with two crossed sticks: the X that marks the spot. */
 function treasureMound() {
@@ -88,6 +106,17 @@ export interface BattleHud {
   youWon: boolean;
   reserve: number;
   time: number;
+  /** seconds until this map breaks apart (shown in the last 60 s), 0 otherwise */
+  mapIn: number;
+  /** the map is breaking: seconds left */
+  crack: number;
+  nextMap: string;
+  /** falling into the new map */
+  dropping: boolean;
+  /** 1 → 0 white flash after the drop */
+  flash: number;
+  mapNo: number;
+  maps: number;
 }
 
 /**
@@ -135,6 +164,15 @@ export class Battle {
   private digT = 0;
   private digId = -1;
   feed: { t: number; text: string }[] = [];
+  /** map rotation: the fields in play order, which one we're on and time spent on it */
+  rotation: FieldDef[];
+  mapIndex = 0;
+  mapTime = 0;
+  crackT = 0;
+  private crackFx = 0;
+  dropping = false;
+  private dropAge = 0;
+  private flashT = 0;
   winnerId = '';
   winnerName = '';
   pot: number;
@@ -156,10 +194,26 @@ export class Battle {
     pot: number,
   ) {
     this.pot = pot;
+    // start on the chosen field, then the others in order
+    const all = allFields();
+    const at = Math.max(0, all.findIndex((f) => f.id === field.id));
+    this.rotation = [...all.slice(at), ...all.slice(0, at)];
+    if (g.net) g.net.stamp = () => ({ mi: this.mapIndex });
     this.loot = new Loot(g.scene, g.world, field.loot);
     this.placeables = new Placeables(g.scene, g.world, g.localId);
     this.animals = new Animals(g.scene, g.world, field.water);
-    this.animals.populate(field.id);
+    this.animals.populate(field.id, field.animals);
+    this.wireAnimals();
+    this.mapView = new MapView(g.world);
+    this.spawnPos.copy(g.player.pos);
+    for (const r of g.remotes.values()) {
+      r.lives = LIVES;
+      r.battle = true;
+    }
+  }
+
+  private wireAnimals() {
+    const g = this.g;
     this.animals.onAttack = (a, target, dmg) => {
       if (target === this.me) this.animalBite(a.kind, dmg, a.pos);
       else g.net?.to(target, { t: 'abite', k: a.kind, dmg, f: v3(a.pos) });
@@ -168,12 +222,6 @@ export class Battle {
       g.net?.all({ t: 'adead', id: a.id, by, k: a.kind });
       this.animalDied(a.kind, by);
     };
-    this.mapView = new MapView(g.world);
-    this.spawnPos.copy(g.player.pos);
-    for (const r of g.remotes.values()) {
-      r.lives = LIVES;
-      r.battle = true;
-    }
   }
 
   get me() {
@@ -202,6 +250,9 @@ export class Battle {
   update(dt: number) {
     const g = this.g;
     this.matchT += dt;
+    this.flashT = Math.max(0, this.flashT - dt * 0.8);
+    this.updateMapClock(dt);
+    this.updateDrop();
     if (this.phase === 'build') {
       this.buildT -= dt;
       this.updateBuild();
@@ -226,7 +277,7 @@ export class Battle {
       }
     }
     this.loot.update(g.time);
-    if (this.field.id === 'ember') updateEmber(g.camera.position);
+    if (g.world.def.terrain) updateEmber(g.camera.position);
     void emberEnv;
 
     // hazards: lava burns, water slows you down
@@ -345,12 +396,12 @@ export class Battle {
   private grant(by: string, id: number) {
     const it = this.loot.take(id);
     if (!it) return;
-    this.g.net?.all({ t: 'taken', id, by, k: it.kind, w: it.weapon });
-    if (by === this.me) this.apply(it.kind, it.weapon);
+    this.g.net?.all({ t: 'taken', id, by, k: it.kind, w: it.weapon, a: it.att });
+    if (by === this.me) this.apply(it.kind, it.weapon, it.att);
   }
 
   /** Give the local player what they picked up. */
-  private apply(kind: LootKind, weapon?: WeaponId) {
+  private apply(kind: LootKind, weapon?: WeaponId, att?: AttSet) {
     const g = this.g;
     g.audio.play(kind === 'medkit' ? 'pickup' : 'pickupAmmo', { volume: 0.7 });
     if (kind === 'medkit') {
@@ -364,9 +415,13 @@ export class Battle {
       g.popupText('AMMO');
     } else if (kind === 'knife' || kind === 'spear' || (kind === 'gun' && weapon)) {
       const w = kind === 'gun' ? weapon! : kind;
+      // the gun you put down keeps its upgrades for whoever picks it up
+      const cur = kind === 'gun' ? g.vm.slots.find((s) => !PISTOLS.includes(s) && GUNS.includes(s) && s !== w) : undefined;
+      const curAtt = cur ? g.vm.attOf(cur) : undefined;
       const dropped = g.vm.give(w);
-      if (dropped) this.dropItem('gun', dropped, g.player.pos.clone().add(new THREE.Vector3(0.6, 0, 0.6)));
-      g.popupText(lootLabel({ kind, weapon }).toUpperCase());
+      if (dropped) this.dropItem('gun', dropped, g.player.pos.clone().add(new THREE.Vector3(0.6, 0, 0.6)), curAtt);
+      if (kind === 'gun' && att) g.vm.fitMods(w, att);
+      g.popupText(lootLabel({ kind, weapon, att }).toUpperCase());
       if (kind === 'gun') {
         g.vm.switchTo(g.vm.slots.indexOf(w));
         g.upHintT = 4;
@@ -376,12 +431,12 @@ export class Battle {
   }
 
   /** Put an item on the ground (host creates it and tells everyone). */
-  dropItem(kind: LootKind, weapon: WeaponId | undefined, pos: THREE.Vector3) {
+  dropItem(kind: LootKind, weapon: WeaponId | undefined, pos: THREE.Vector3, att?: AttSet) {
     const g = this.g;
     if (g.isHost) {
-      const n = this.loot.drop(kind, weapon, pos);
+      const n = this.loot.drop(kind, weapon, pos, att);
       g.net?.all({ t: 'loot+', ...n });
-    } else g.net!.host({ t: 'drop', k: kind, w: weapon, p: v3(pos) });
+    } else g.net!.host({ t: 'drop', k: kind, w: weapon, p: v3(pos), a: att });
   }
 
   // ---------------------------------------------------------------- spears
@@ -470,7 +525,7 @@ export class Battle {
     // lose your gear: guns and spears drop where you fell
     const at = g.player.pos.clone();
     const primary = g.vm.slots.find((s) => !PISTOLS.includes(s) && GUNS.includes(s));
-    if (primary) this.dropItem('gun', primary, at.clone().add(new THREE.Vector3(0.5, 0, 0)));
+    if (primary) this.dropItem('gun', primary, at.clone().add(new THREE.Vector3(0.5, 0, 0)), g.vm.attOf(primary));
     if (g.vm.ammo.spear > 0) this.dropItem('spear', undefined, at.clone().add(new THREE.Vector3(-0.5, 0, 0.3)));
     const hs = !!by && by === this.lastAttacker && this.lastHead;
     const n = by ? this.hitsFrom.get(by) || 0 : 0;
@@ -544,6 +599,8 @@ export class Battle {
   // ---------------------------------------------------------------- network
   onNet(from: string, d: NetMsg) {
     const g = this.g;
+    // a late message about the map we just left
+    if (MAP_BOUND.has(d.t) && d.mi !== undefined && d.mi !== this.mapIndex) return;
     switch (d.t) {
       case 'bhit': {
         if (this.phase !== 'fight') return;
@@ -556,6 +613,12 @@ export class Battle {
         g.hurt(d.dmg as number, f, knock, from);
         break;
       }
+      case 'bcrack':
+        if (!g.isHost) this.startCrack(Number(d.left) || CRACK_TIME);
+        break;
+      case 'bmap':
+        if (!g.isHost) this.switchMap(Number(d.to) || 0);
+        break;
       case 'trs':
         if (!this.g.isHost) this.setTreasures((d.list as number[][]) || []);
         break;
@@ -577,19 +640,19 @@ export class Battle {
       case 'taken':
         if (!g.isHost) {
           this.loot.take(d.id as number);
-          if (d.by === this.me) this.apply(d.k as LootKind, d.w as WeaponId | undefined);
+          if (d.by === this.me) this.apply(d.k as LootKind, d.w as WeaponId | undefined, d.a as AttSet | undefined);
         }
         break;
       case 'drop':
         if (g.isHost) {
-          const n = this.loot.drop(d.k as LootKind, d.w as WeaponId | undefined, new THREE.Vector3(...(d.p as V3)));
+          const n = this.loot.drop(d.k as LootKind, d.w as WeaponId | undefined, new THREE.Vector3(...(d.p as V3)), sanitizeAtt(d.w as string, d.a));
           g.net?.all({ t: 'loot+', ...n });
         }
         break;
       case 'loot+':
         if (!g.isHost && !this.loot.get(d.id as number)) {
           const n = d as unknown as LootNet;
-          this.loot.add(n.id, n.k, n.w, new THREE.Vector3(...n.p), 0, true, false);
+          this.loot.add(n.id, n.k, n.w, new THREE.Vector3(...n.p), 0, true, false, n.a);
         }
         break;
       case 'loot':
@@ -836,6 +899,118 @@ export class Battle {
     } else if (by) this.log(`${this.nameOf(by)} took down a ${name}`);
   }
 
+  // ---------------------------------------------------------------- map rotation
+  private updateMapClock(dt: number) {
+    const g = this.g;
+    if (this.phase !== 'fight') return;
+    this.mapTime += dt;
+    if (this.crackT > 0) this.updateCrack(dt);
+    if (!g.isHost) return;
+    if (this.crackT <= 0 && this.mapTime >= MAP_TIME - CRACK_TIME && this.mapTime < MAP_TIME) {
+      g.net?.all({ t: 'bcrack', left: MAP_TIME - this.mapTime });
+      this.startCrack(MAP_TIME - this.mapTime);
+    }
+    if (this.mapTime >= MAP_TIME) {
+      const next = (this.mapIndex + 1) % this.rotation.length;
+      g.net?.all({ t: 'bmap', to: next, f: this.rotation[next].id });
+      this.switchMap(next);
+    }
+  }
+
+  private startCrack(left: number) {
+    if (this.crackT > 0) return;
+    this.crackT = Math.max(1, left);
+    this.g.audio.play('grenadeBoom', { volume: 0.5 });
+  }
+
+  /** The ground splits: glowing fissures open around you, the sky turns red, everything shakes. */
+  private updateCrack(dt: number) {
+    const g = this.g;
+    this.crackT = Math.max(0, this.crackT - dt);
+    const k = 1 - this.crackT / CRACK_TIME;
+    g.addShake(0.12 + k * 0.5);
+    const fog = g.scene.fog as THREE.FogExp2 | null;
+    if (fog) {
+      fog.color.lerp(new THREE.Color(0x5a1e12), dt * 0.2);
+      fog.density = Math.min(fog.density * (1 + dt * 0.04), 0.02);
+    }
+    if (g.scene.background instanceof THREE.Color) g.scene.background.lerp(new THREE.Color(0x5a1e12), dt * 0.2);
+    this.crackFx -= dt;
+    if (this.crackFx <= 0) {
+      this.crackFx = 0.9 - k * 0.6;
+      // a fissure near the player
+      const p = g.player.pos;
+      const a = Math.random() * Math.PI * 2;
+      const d = 4 + Math.random() * 30;
+      const x = p.x + Math.cos(a) * d;
+      const z = p.z + Math.sin(a) * d;
+      const len = 6 + Math.random() * 16;
+      const mat = new THREE.MeshBasicMaterial({ color: 0xff5a1a, transparent: true, opacity: 0.95 });
+      const crack = new THREE.Mesh(new THREE.BoxGeometry(0.25 + Math.random() * 0.5, 0.08, len), mat);
+      crack.position.set(x, g.world.heightAt(x, z) + 0.06, z);
+      crack.rotation.y = Math.random() * Math.PI;
+      g.scene.add(crack);
+      g.effects.smokePuff(crack.position.clone());
+      if (Math.random() < 0.5) g.audio.play('grenadeBoom', { volume: 0.15 + k * 0.3, pos: crack.position });
+    }
+  }
+
+  /** Everyone moves to the next map, keeping their guns, health, lives and coins. */
+  private switchMap(to: number) {
+    const g = this.g;
+    if (to === this.mapIndex) return;
+    this.mapIndex = to;
+    this.mapTime = 0;
+    this.crackT = 0;
+    const f = this.rotation[to];
+    // the old world's things go with it
+    this.loot.dispose();
+    this.placeables.dispose();
+    this.animals.dispose();
+    for (const t of this.treasures) g.scene.remove(t.mesh);
+    this.treasures = [];
+    for (const sp of this.spears) g.scene.remove(sp.mesh);
+    this.spears = [];
+    this.mapMode = '';
+    this.field = f;
+    g.loadBattleWorld(f.arena);
+    this.loot = new Loot(g.scene, g.world, f.loot);
+    this.placeables = new Placeables(g.scene, g.world, g.localId);
+    this.animals = new Animals(g.scene, g.world, f.water);
+    this.animals.populate(f.id, f.animals);
+    this.wireAnimals();
+    this.mapView = new MapView(g.world);
+    // drop in from the sky somewhere on the new map
+    const pick = f.respawns[Math.floor(Math.random() * f.respawns.length)] ?? f.spawns[0];
+    this.spawnPos.copy(pick);
+    if (!g.dead && !this.eliminated) {
+      const hp = g.player.health;
+      g.player.reset(pick.clone().setY(pick.y + DROP_HEIGHT), Math.atan2(pick.x - f.centre.x, pick.z - f.centre.z) + Math.PI);
+      g.player.health = hp; // you keep your health
+      g.player.grounded = false;
+      this.dropping = true;
+      this.dropAge = 0;
+    }
+    this.flashT = 1;
+    g.audio.play('grenadeBoom', { volume: 0.7 });
+    g.showBanner(f.name.toUpperCase(), `Map ${to + 1} of ${this.rotation.length} · same guns, health and lives. Loot is fresh.`, 5);
+    if (g.isHost) this.pickTreasure();
+    g.emitNow();
+  }
+
+  private updateDrop() {
+    const g = this.g;
+    if (!this.dropping) return;
+    g.invulnT = Math.max(g.invulnT, 0.5);
+    // a slow, steerable fall
+    if (g.player.vel.y < -11) g.player.vel.y = -11;
+    this.dropAge += 1 / 60;
+    if ((g.player.grounded && this.dropAge > 0.4) || g.dead) {
+      this.dropping = false;
+      g.popupText(this.field.name.toUpperCase());
+    }
+  }
+
   // ---------------------------------------------------------------- bonuses and treasure
   /** Ask the server for a bonus; it checks the caps and answers with the new total. */
   private earn(kind: 'headshot' | 'oneshot' | 'clean' | 'animal' | 'treasure', extra: Record<string, unknown> = {}) {
@@ -854,7 +1029,7 @@ export class Battle {
 
   private pickTreasure() {
     const g = this.g;
-    const n = this.field.id === 'ember' ? 3 : 1;
+    const n = this.g.world.half > 150 ? 3 : 1;
     const half = Math.max(15, g.world.half - (g.world.half > 100 ? 20 : 6));
     const clear = Math.min(35, half * 0.5);
     const list: [number, number, number][] = [];
@@ -963,6 +1138,13 @@ export class Battle {
     const total = 1 + g.remotes.size;
     return {
       field: this.field.name,
+      mapIn: this.phase === 'fight' && MAP_TIME - this.mapTime <= 60 && this.crackT <= 0 ? Math.ceil(MAP_TIME - this.mapTime - CRACK_TIME) : 0,
+      crack: Math.ceil(this.crackT),
+      nextMap: this.rotation[(this.mapIndex + 1) % this.rotation.length].name,
+      dropping: this.dropping,
+      flash: this.flashT,
+      mapNo: this.mapIndex + 1,
+      maps: this.rotation.length,
       bonus: this.bonus,
       treasures: this.treasures.filter((t) => !t.dug).length,
       phase: this.phase,
@@ -1011,5 +1193,6 @@ export class Battle {
     for (const s of this.spears) this.g.scene.remove(s.mesh);
     this.spears = [];
     for (const r of this.g.remotes.values()) r.battle = false;
+    if (this.g.net) this.g.net.stamp = null;
   }
 }

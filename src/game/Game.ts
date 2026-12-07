@@ -527,7 +527,7 @@ export class Game {
       }
       return;
     }
-    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend', 'placed', 'trap', 'ani', 'ahit', 'abite', 'adead', 'trs', 'dig', 'trdug'].includes(d.t)) {
+    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend', 'placed', 'trap', 'ani', 'ahit', 'abite', 'adead', 'trs', 'dig', 'trdug', 'bcrack', 'bmap'].includes(d.t)) {
       this.battle.onNet(from, d);
       return;
     }
@@ -1148,6 +1148,14 @@ export class Game {
     this.net?.all({ t: 'banner', a, b, c });
   }
 
+  /** Battle: rebuild the world for the next map (keeps guns, health and lives). */
+  loadBattleWorld(def: ArenaDef) {
+    this.loadDef(def, 0);
+  }
+  addShake(n: number) {
+    this.shake = Math.max(this.shake, n);
+  }
+
   showBanner(title: string, sub: string, t: number) {
     this.banner = title;
     this.bannerSub = sub;
@@ -1290,7 +1298,7 @@ export class Game {
         }
         if (pHit) {
           const fall = pHit.dist > def.range * 0.4 ? Math.max(0.35, 1 - (pHit.dist - def.range * 0.4) / (def.range * 0.6)) : 1;
-          pvp.set(pHit.id, (pvp.get(pHit.id) ?? 0) + def.damage * (PVP_SCALE[def.id] ?? 1) * fall * (pHit.head ? 1.8 : 1));
+          pvp.set(pHit.id, (pvp.get(pHit.id) ?? 0) + def.damage * (PVP_SCALE[def.id] ?? 1) * fall * (pHit.head ? (def.id === 'needle' ? 2.4 : 1.8) : 1));
           anyHit = true;
           anyHead ||= pHit.head;
           const hp = origin.clone().addScaledVector(dir, pHit.dist);

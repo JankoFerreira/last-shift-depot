@@ -4,6 +4,8 @@ import { ARENAS } from '../arenas';
 import type { WeaponId } from '../weapons';
 import { HALF, ISLAND_R, LAKE, S, VOLCANO, buildEmber, emberTerrain, riverZ } from './emberIsland';
 import { rng } from './terrain';
+import type { AnimalKind } from './Animals';
+import { canyonField, frostField, townField } from './biomes';
 
 export type LootKind = 'gun' | 'knife' | 'spear' | 'grenade' | 'ammo' | 'medkit';
 
@@ -26,6 +28,8 @@ export interface FieldDef {
   loot: LootSpawn[];
   lava?: { x: number; z: number; r: number; y: number };
   water?: number; // wading slows you below this height
+  /** wild animals on this field (default: by field id) */
+  animals?: [AnimalKind, number][];
 }
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -215,11 +219,14 @@ function farmField(): FieldDef {
 
 let cache: FieldDef[] | null = null;
 export function fields(): FieldDef[] {
-  if (!cache) cache = [emberField(), farmField()];
+  if (!cache) cache = [emberField(), canyonField(), frostField(), townField(), farmField()];
   return cache;
 }
 export const FIELD_INFO = [
   { id: 'ember', name: 'Ember Island', size: 'Huge · 576 m', blurb: 'River, lake island, two mountains, boats, watchtowers and a smoking volcano.' },
+  { id: 'canyon', name: 'Dust Canyon', size: 'Large · 440 m', blurb: 'Desert mesas, a dry riverbed, an oasis and a ghost mine camp.' },
+  { id: 'frost', name: 'Frostpeak', size: 'Large · 460 m', blurb: 'Snowfall, pine forests, a frozen lake, cabins and a radar station.' },
+  { id: 'town', name: 'Ghost Town', size: 'Medium · 360 m', blurb: 'Empty streets, a church, a water tower, barns and a river.' },
   { id: 'farm', name: 'Outskirts Farm', size: 'Small · 80 m', blurb: 'The mission farm: farmhouse, barn loft and treelines. Quick matches.' },
 ];
 export function field(id: string) {

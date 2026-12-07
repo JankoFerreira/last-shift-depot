@@ -48,9 +48,9 @@ export const STORE: StoreItem[] = [
   { id: 'gun-dragon', kind: 'gunskin', name: 'Dragon Red', price: 150, blurb: 'Lava camo with glowing orange accents.', colors: { armor: 0x8a1c1c, visor: 0xff7a1a, pattern: 'camo', palette: [0x5a1010, 0x2a0a0a, 0xc23a14] } },
   { id: 'gun-gold', kind: 'gunskin', name: 'Solid Gold', price: 300, blurb: 'Every gun dipped in gold.', colors: { armor: 0xd4a531, visor: 0xfff0b0, pattern: 'metal' } },
   // starting pistols (your sidearm in missions, and what you spawn with in battle)
-  { id: 'pistol-viper', kind: 'pistol', name: 'Viper P-9', price: 120, blurb: 'Fast-firing pistol: 2× the fire rate, a bit less punch.', weapon: 'viper' },
-  { id: 'pistol-needle', kind: 'pistol', name: 'Needle M-4', price: 150, blurb: 'Pinpoint accurate, longer range, harder hits.', weapon: 'needle' },
-  { id: 'pistol-magnum', kind: 'pistol', name: 'Ironclad .50', price: 180, blurb: 'Hand cannon: 60 damage a shot, slow and loud.', weapon: 'magnum' },
+  { id: 'pistol-viper', kind: 'pistol', name: 'Viper P-9', price: 120, blurb: 'Full-auto machine pistol: 20 rounds, 900 a minute. Hold the trigger.', weapon: 'viper' },
+  { id: 'pistol-needle', kind: 'pistol', name: 'Needle M-4', price: 150, blurb: '55 damage, pin-point accurate, extra headshot damage, quick reload.', weapon: 'needle' },
+  { id: 'pistol-magnum', kind: 'pistol', name: 'Ironclad .50', price: 180, blurb: 'Hand cannon: 95 damage a shot, one-shots most heads.', weapon: 'magnum' },
 ];
 
 // gun attachments: every tier each gun can take

@@ -109,7 +109,8 @@ export const emberEnv: {
   lava: THREE.MeshStandardMaterial | null;
   lavaLight: THREE.PointLight | null;
   smoke: THREE.Points | null;
-} = { sun: null, sky: null, hemi: null, lava: null, lavaLight: null, smoke: null };
+  sunDir: THREE.Vector3;
+} = { sun: null, sky: null, hemi: null, lava: null, lavaLight: null, smoke: null, sunDir: new THREE.Vector3(0.55, 0.75, 0.37).normalize() };
 
 // ---------------------------------------------------------------- builders
 function colorAt(x: number, z: number, h: number, slope: number, c: THREE.Color) {
@@ -132,24 +133,28 @@ function colorAt(x: number, z: number, h: number, slope: number, c: THREE.Color)
 
 /** A soft painted sky: blue overhead fading to a hazy horizon, with a small sun that doesn't glare. */
 function buildSky(w: World, far: number) {
-  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(32), THREE.MathUtils.degToRad(-35));
+  paintedSky(w, far, 0x4f7aa3, SKY_HORIZON, new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(32), THREE.MathUtils.degToRad(-35)));
+}
+
+export function paintedSky(w: World, far: number, zenithColor: number, horizonColor: number, sunDir: THREE.Vector3, sunGlow = 1) {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
-      zenith: { value: new THREE.Color(0x4f7aa3) },
-      horizon: { value: new THREE.Color(SKY_HORIZON) },
+      zenith: { value: new THREE.Color(zenithColor) },
+      horizon: { value: new THREE.Color(horizonColor) },
       sunDir: { value: sunDir },
+      glow: { value: sunGlow },
     },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sunDir; varying vec3 vDir;
+    fragmentShader: `uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sunDir; uniform float glow; varying vec3 vDir;
       void main(){
         vec3 d = normalize(vDir);
         float up = clamp(d.y, 0.0, 1.0);
         vec3 col = mix(horizon, zenith, pow(up, 0.55));
         float s = max(dot(d, sunDir), 0.0);
-        col += vec3(1.0, 0.94, 0.82) * (pow(s, 900.0) * 0.55 + pow(s, 24.0) * 0.06);
+        col += vec3(1.0, 0.94, 0.82) * (pow(s, 900.0) * 0.55 + pow(s, 24.0) * 0.06) * glow;
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -158,7 +163,7 @@ function buildSky(w: World, far: number) {
   sky.frustumCulled = false;
   sky.renderOrder = -1;
   w.scene.add(sky);
-  w.scene.background = new THREE.Color(SKY_HORIZON);
+  w.scene.background = new THREE.Color(horizonColor);
   emberEnv.sky = sky;
 }
 
@@ -204,11 +209,11 @@ function boat(w: World, x: number, z: number, alongX: boolean, y0: number, tilt:
   }
 }
 
-function shack(w: World, x: number, z: number, sx: number, sz: number, ground: (x: number, z: number) => number) {
+export function shack(w: World, x: number, z: number, sx: number, sz: number, ground: (x: number, z: number) => number, wallColor = '#7a6248', roofMat?: THREE.Material) {
   const ys = [ground(x - sx / 2, z - sz / 2), ground(x + sx / 2, z - sz / 2), ground(x - sx / 2, z + sz / 2), ground(x + sx / 2, z + sz / 2), ground(x, z)];
   const base = Math.max(...ys);
   const low = Math.min(...ys);
-  const wall = new THREE.MeshStandardMaterial({ map: T.plankTexture('#7a6248', 7), roughness: 0.9 });
+  const wall = new THREE.MeshStandardMaterial({ map: T.plankTexture(wallColor, 7), roughness: 0.9 });
   // foundation so it sits on uneven ground
   if (base - low > 0.05) w.box([x - sx / 2 - 0.2, low - 0.5, z - sz / 2 - 0.2], [x + sx / 2 + 0.2, base, z + sz / 2 + 0.2], w.mats.gravel);
   const H = 2.8;
@@ -220,12 +225,12 @@ function shack(w: World, x: number, z: number, sx: number, sz: number, ground: (
   wallWithOpenings(w, x0, z1, x1, z1, H, 0.18, wall, [{ at: sx / 2 - 0.55, width: 1.1, bottom: 0, top: 2.1 }], base);
   wallWithOpenings(w, x0, z0, x0, z1, H, 0.18, wall, [{ at: sz / 2 - 0.5, width: 1.0, bottom: 1.0, top: 1.8 }], base);
   wallWithOpenings(w, x1, z0, x1, z1, H, 0.18, wall, [], base);
-  const roof = w.box([x0 - 0.4, base + H, z0 - 0.4], [x1 + 0.4, base + H + 0.18, z1 + 0.4], w.mats.rust);
+  const roof = w.box([x0 - 0.4, base + H, z0 - 0.4], [x1 + 0.4, base + H + 0.18, z1 + 0.4], roofMat ?? w.mats.rust);
   roof.rotation.z = 0.06;
   return base;
 }
 
-function watchtower(w: World, x: number, z: number, ground: (x: number, z: number) => number) {
+export function watchtower(w: World, x: number, z: number, ground: (x: number, z: number) => number) {
   const base = ground(x, z);
   const top = base + 7;
   for (const [dx, dz] of [
@@ -259,7 +264,7 @@ function watchtower(w: World, x: number, z: number, ground: (x: number, z: numbe
   return top;
 }
 
-function rock(w: World, x: number, z: number, s: number, ground: (x: number, z: number) => number, mat: THREE.Material, r: () => number) {
+export function rock(w: World, x: number, z: number, s: number, ground: (x: number, z: number) => number, mat: THREE.Material, r: () => number) {
   const y = ground(x, z);
   const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 0), mat);
   m.scale.set(1 + r() * 0.5, 0.6 + r() * 0.4, 1 + r() * 0.5);
@@ -546,6 +551,7 @@ export function buildEmber(w: World) {
   w.scene.add(sun);
   w.scene.add(sun.target);
   emberEnv.sun = sun;
+  emberEnv.sunDir.set(0.55, 0.75, 0.37).normalize();
 
   // invisible walls at the edge of the map
   const E = HALF - 2;
@@ -800,7 +806,7 @@ export function updateEmber(camPos: THREE.Vector3) {
   emberEnv.sky?.position.copy(camPos);
   const sun = emberEnv.sun;
   if (!sun) return;
-  const dir = new THREE.Vector3(0.55, 0.75, 0.37).normalize();
+  const dir = emberEnv.sunDir;
   sun.target.position.copy(camPos);
   sun.position.copy(camPos).addScaledVector(dir, 120);
 }

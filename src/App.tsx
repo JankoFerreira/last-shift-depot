@@ -176,7 +176,7 @@ function BattlePanel({ hud }: { hud: HudState }) {
           <span>LIVES</span>
         </div>
         <div className="o-hostiles">
-          POT <b className="gold">{b.pot}</b>{b.bonus > 0 && <> · BONUS <b className="gold" data-testid="bonus">+{b.bonus}</b></>} · KILLS <b>{b.kills}</b> · {Math.floor(b.time / 60)}:{String(b.time % 60).padStart(2, '0')}
+          POT <b className="gold">{b.pot}</b>{b.bonus > 0 && <> · BONUS <b className="gold" data-testid="bonus">+{b.bonus}</b></>} · KILLS <b>{b.kills}</b> · {Math.floor(b.time / 60)}:{String(b.time % 60).padStart(2, '0')} · MAP {b.mapNo}/{b.maps}
         </div>
       </div>
       <div className="feed" data-testid="feed">
@@ -190,6 +190,16 @@ function BattlePanel({ hud }: { hud: HudState }) {
           RADAR IN {b.radarIn}s · HOLD M FOR MAP{b.treasures > 0 && ` · ${b.treasures} TREASURE ✕ ON THE MAP`}
         </div>
       )}
+      {b.crack > 0 && (
+        <div className="crack" data-testid="crack">
+          <span>THE MAP IS BREAKING</span>
+          <b>{b.crack}</b>
+          <small>dropping into {b.nextMap.toUpperCase()}</small>
+        </div>
+      )}
+      {b.mapIn > 0 && <div className="map-in" data-testid="map-in">MAP BREAKS IN {Math.floor(b.mapIn / 60)}:{String(b.mapIn % 60).padStart(2, '0')} · NEXT: {b.nextMap.toUpperCase()}</div>}
+      {b.dropping && <div className="drop-hint" data-testid="dropping">DROPPING IN · STEER WITH WASD</div>}
+      {b.flash > 0 && <div className="drop-flash" style={{ opacity: Math.min(1, b.flash * 1.4) }} />}
       {b.stuck > 0 && (
         <div className="stuck" data-testid="stuck">
           STUCK IN A BEAR TRAP · {b.stuck}
@@ -617,6 +627,7 @@ export default function App() {
                         </button>
                       ))}
                     </div>
+                    <div className="hint">You start on the map you pick. Every 7 minutes the map breaks apart and everyone drops into the next one, keeping their guns, health and lives.</div>
                     <div className="section-label">STAKES · WINNER TAKES THE POT · DOUBLED WHEN 2+ PLAYERS STAKE</div>
                     <div className="stakes" data-testid="stakes">
                       {hud.roomPlayers.map((p) => (

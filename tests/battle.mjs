@@ -312,6 +312,59 @@ try {
   await until(A, () => window.__lastShift.battle.treasures.some((t) => t.dug), null, 10000);
   await until(B, () => window.__lastShift.battle.bonus >= 18, null, 10000);
   check('Digging up treasure pays +15 and it’s gone for everyone', true, `B bonus ${await st(B, () => window.__lastShift.battle.bonus)}`);
+  // ---------------------------------------------------------------- a dropped gun keeps its upgrades
+  await st(A, () => {
+    const g = window.__lastShift;
+    g.vm.mods.set('smg', { scope: 2, grip: 2, mag: 1 });
+    const p = g.player.pos;
+    g.battle.dropItem('gun', 'smg', new p.constructor(p.x + 2, p.y, p.z + 2), g.vm.attOf('smg'));
+  });
+  await until(B, () => window.__lastShift.battle.loot.items.some((i) => i.alive && i.weapon === 'smg' && i.att), null, 10000);
+  await st(B, () => {
+    const g = window.__lastShift;
+    const it = g.battle.loot.items.find((i) => i.alive && i.weapon === 'smg' && i.att);
+    g.player.pos.set(it.pos.x + 0.3, it.pos.y, it.pos.z);
+    g.player.vel.set(0, 0, 0);
+  });
+  await sleep(300);
+  const smgPrompt = await st(B, () => window.__lastShift.battle.prompt());
+  check('A dropped gun shows its upgrades', /Holo 2×/.test(smgPrompt) && /Angled Grip/.test(smgPrompt), smgPrompt);
+  await B.keyboard.press('KeyE');
+  await until(B, () => window.__lastShift.vm.slots.includes('smg'), null, 15000);
+  const bAtt = await st(B, () => JSON.stringify(window.__lastShift.vm.attOf('smg')));
+  check('Whoever picks it up gets the upgrades too', bAtt === JSON.stringify({ scope: 2, grip: 2, mag: 1 }), bAtt);
+
+  // ---------------------------------------------------------------- the map breaks: everyone drops into the next one
+  const before = {
+    A: await st(A, () => { const g = window.__lastShift; return { slots: g.vm.slots.join(','), hp: Math.round(g.player.health), lives: g.battle.lives, field: g.battle.field.id }; }),
+    B: await st(B, () => { const g = window.__lastShift; return { slots: g.vm.slots.join(','), hp: Math.round(g.player.health), lives: g.battle.lives }; }),
+  };
+  const nextField = await st(A, () => window.__lastShift.battle.rotation[1].id);
+  await st(A, (t) => (window.__lastShift.battle.mapTime = t - 19), await st(A, () => 420));
+  await until(B, () => window.__lastShift.battle.crackT > 0, null, 20000).catch(async (e) => {
+    console.log('CRACKDBG', await st(A, () => { const b = window.__lastShift.battle; return JSON.stringify([b.phase, b.mapTime, b.crackT, window.__lastShift.isHost, window.__lastShift.state]); }), await st(B, () => { const b = window.__lastShift.battle; return JSON.stringify([b.phase, b.mapTime, b.crackT, window.__lastShift.state]); }));
+    throw e;
+  });
+  check('Before a map change, it starts breaking for everyone', true);
+  await sleep(1500);
+  await A.screenshot({ path: `${SHOTS}/battle-08-map-breaking.png` });
+  await st(A, () => (window.__lastShift.battle.mapTime = 419.9));
+  await until(A, (f) => window.__lastShift.battle.field.id === f, nextField, 90000);
+  await until(B, (f) => window.__lastShift.battle.field.id === f, nextField, 90000);
+  check('Everyone drops into the next map', true, `${before.A.field} → ${nextField}`);
+  const after = {
+    A: await st(A, () => { const g = window.__lastShift; return { slots: g.vm.slots.join(','), hp: Math.round(g.player.health), lives: g.battle.lives }; }),
+    B: await st(B, () => { const g = window.__lastShift; return { slots: g.vm.slots.join(','), hp: Math.round(g.player.health), lives: g.battle.lives, dropping: g.battle.dropping, y: g.player.pos.y - g.world.heightAt(g.player.pos.x, g.player.pos.z) }; }),
+  };
+  check('Guns, health and lives come along', after.A.slots === before.A.slots && after.B.slots === before.B.slots && after.A.lives === before.A.lives && after.B.lives === before.B.lives && after.A.hp === before.A.hp && after.B.hp === before.B.hp, JSON.stringify({ before, after }));
+  check('You drop in from the sky', after.B.dropping && after.B.y > 20, `B ${after.B.y.toFixed(0)} m up`);
+  check('The new map has fresh loot and animals', (await st(A, () => window.__lastShift.battle.loot.items.filter((i) => i.alive).length)) > 10 && (await st(B, () => window.__lastShift.battle.loot.items.filter((i) => i.alive).length)) > 10);
+  await A.screenshot({ path: `${SHOTS}/battle-09-dropping.png` });
+  await until(B, () => !window.__lastShift.battle.dropping, null, 90000);
+  const landed = await st(B, () => ({ hp: Math.round(window.__lastShift.player.health), dead: window.__lastShift.dead }));
+  check('You land safely (no fall damage)', !landed.dead && landed.hp >= after.B.hp - 30, JSON.stringify({ was: after.B.hp, ...landed }));
+  await until(A, () => !window.__lastShift.battle.dropping, null, 90000);
+
   // a one-hit headshot kill: +3 headshot +4 one-shot
   await st(B, () => { const g = window.__lastShift; g.invulnT = 0; g.battle.hitsFrom.clear(); });
   await st(A, (b) => window.__lastShift.net.to(b, { t: 'bhit', dmg: 500, head: true, w: 'marksman', f: [0, 3, 0] }), bId);

@@ -192,6 +192,17 @@ export class Viewmodel {
     return true;
   }
 
+  /** A picked-up gun brings its attachments with it (for as long as you hold it). */
+  fitMods(id: WeaponId, att: AttSet) {
+    const cur = this.mods.get(id) ?? {};
+    const out: AttSet = { ...cur };
+    for (const k of ['scope', 'grip', 'silencer', 'mag'] as AttKind[]) if ((att[k] ?? 0) > (out[k] ?? 0) && ATT_GUNS[id]?.[k]?.includes(att[k]!)) out[k] = att[k];
+    this.mods.set(id, out);
+    this.refreshAttachments(id);
+    // a bigger mag means a fuller one too
+    this.ammo[id] = Math.max(this.ammo[id], Math.min(this.magOf(id), this.ammo[id] + (this.magOf(id) - WEAPONS[id].magSize)));
+  }
+
   /** Store attachments changed (profile loaded or something bought). */
   setOwned(att: Record<string, AttSet> | undefined) {
     this.owned = att ?? {};

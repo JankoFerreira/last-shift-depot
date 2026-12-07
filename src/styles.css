@@ -265,7 +265,7 @@ kbd { font-family: var(--font); font-size: 13px; color: var(--ink); border: 1px 
 .lobby-row .field { margin-bottom: 0; }
 .pin { width: 90px; letter-spacing: 0.4em; text-align: center; }
 .hint { font-size: 12px; color: #8a94a0; margin-top: 10px; line-height: 1.5; }
-.fields { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 10px 0 14px; }
+.fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 14px; }
 .fcard { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 10px 12px; }
 .fcard small { color: var(--amber); font-size: 11px; letter-spacing: 0.12em; }
 .fcard span { font-size: 12px; color: #a8b2be; line-height: 1.4; }
@@ -355,3 +355,11 @@ kbd { font-family: var(--font); font-size: 13px; color: var(--ink); border: 1px 
 .screen.store .panel { background: #0f1216; }
 .seg.tabs { grid-template-columns: repeat(5, 1fr); }
 .seg.tabs.gunpick { grid-template-columns: repeat(4, 1fr); }
+.crack { position: fixed; top: 22%; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; z-index: 26; color: #ff6a3a; text-shadow: 0 0 18px rgba(255,80,30,0.7); animation: crackPulse 0.9s infinite; }
+.crack span { display: block; letter-spacing: 0.3em; font-size: 15px; }
+.crack b { display: block; font-size: 64px; line-height: 1; margin: 4px 0; }
+.crack small { letter-spacing: 0.2em; font-size: 12px; color: #ffd0b8; }
+@keyframes crackPulse { 50% { opacity: 0.6; } }
+.map-in { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(11,13,16,0.7); border: 1px solid rgba(255,106,58,0.5); color: #ffb08a; padding: 5px 14px; letter-spacing: 0.14em; font-size: 12px; pointer-events: none; z-index: 25; }
+.drop-hint { position: fixed; bottom: 26%; left: 50%; transform: translateX(-50%); color: #fff; letter-spacing: 0.25em; font-size: 14px; text-shadow: 0 2px 8px #000; pointer-events: none; z-index: 25; }
+.drop-flash { position: fixed; inset: 0; background: #fff; pointer-events: none; z-index: 40; }

@@ -39,7 +39,7 @@ The **STORE** button (next to your coin balance) sells:
 | --- | --- |
 | Skins | 15 camo patterns from 60 to 400: Desert Ops, Urban Grey, Woodland, Jungle Tiger, Digital Forest, Desert Digital, Multicam, Arctic, Snow Digital, Night Ops, Tiger Stripe, Volcanic, Reef Digital, Neon Runner (hex) and Gold Plated. Other players see your camo. |
 | Gun skins | Carbon, Desert Tan, Woodland, Digital, Arctic, Tiger, Multicam, Dragon Red, Solid Gold (50–300). Other players see the gun you're holding in your skin. |
-| Starting pistols | **Viper** 120 (fast fire), **Needle** 150 (accurate, hits harder), **Magnum** 180 (huge damage, 6 rounds). Replaces the Nightjar in your loadout and on every battle respawn. |
+| Starting pistols | **Viper** 120 (full-auto machine pistol, 20 rounds), **Needle** 150 (55 damage, pin-point, extra headshot damage), **Ironclad .50** 180 (95 damage, one-shots most heads). All clearly beat the free Nightjar (28 damage). Replaces the Nightjar in your loadout and on every battle respawn. |
 | Gun upgrades | Per gun, kept for good (see below). |
 | Favourite gun | Free. The gun you get from a quick swap. |
 
@@ -117,6 +117,18 @@ Last one standing, with a wager.
   - If the host leaves, the match is cancelled and every stake is refunded.
 
 Profiles, sessions, coins and the coin ledger live in an SQLite database, `data/lastshift.db` (folder set by `DATA_DIR`; `/app/data` in Docker, which is a Coolify volume). The Login Kit back end (`server/auth/kit`) runs on Node through a small D1 shim (`server/auth/d1.ts`). The first profile created becomes the admin. The game API is `/api/game/profile`, `/api/game/buy` and `/api/game/equip`; in-match upgrades are bought over the WebSocket and checked on the server.
+
+**Map rotation:** you start on the map the host picks. Every 7 minutes of fighting the map breaks apart: the ground cracks open with glowing fissures, the sky turns red and everything shakes for 20 seconds. Then everyone drops in from the sky (a slow, steerable fall, no damage) onto the next map, keeping their guns, attachments, health, lives, kills and bonus. Loot, traps, animals and treasure are fresh on each map. The order cycles through Ember Island, Dust Canyon, Frostpeak, Ghost Town and the Farm, starting from the one you picked.
+
+| Map | Size | What's there |
+| --- | --- | --- |
+| Ember Island | 576 m | River, lake island, mountains, volcano, crash site |
+| Dust Canyon | 440 m | Red mesas, a dry riverbed, an oasis, cacti, a mine camp with a water tower; lions and alligators |
+| Frostpeak | 460 m | Snowfall, pine forests, a frozen lake, cabins and a radar station; bears |
+| Ghost Town | 360 m | Streets of empty houses, a church with a bell tower, a water tower, barns, a river and a bridge |
+| Outskirts Farm | 80 m | The mission farm |
+
+**Dropped guns keep their upgrades:** if you drop a gun (or die holding it), whoever picks it up gets its scope, grip, silencer and magazine for as long as they hold it. The pickup prompt lists them.
 
 **Bonuses:** on top of the pot, everyone earns bonus coins during a battle, paid when the match ends (winner or not). The server caps them at 100 a match.
 

@@ -263,22 +263,23 @@ try {
   const slotQ = await st(() => window.__lastShift.vm.id);
   check('2 / mouse wheel / Q switch between primary and pistol', slot2 === 'pistol' && slotW === 'rifle' && slotQ === 'pistol', `${slot2} → ${slotW} → ${slotQ}`);
   check('HUD shows the equipped gun', (await hudText('weapon')).includes('NIGHTJAR'));
-  await G(() => (window.__lastShift.vm.ammo.pistol = 12));
+  const MAG = await st(() => window.__lastShift.vm.magOf('pistol'));
+  await G((m) => (window.__lastShift.vm.ammo.pistol = m), MAG);
   await page.mouse.down();
   await gameSeconds(0.6);
   await page.mouse.up();
   await frames(2);
-  check('Pistol: one click fires exactly one shot (holding does not auto-fire)', (await st(() => window.__lastShift.vm.ammo.pistol)) === 11);
-  for (let i = 0; i < 11; i++) {
+  check('Pistol: one click fires exactly one shot (holding does not auto-fire)', (await st(() => window.__lastShift.vm.ammo.pistol)) === MAG - 1);
+  for (let i = 0; i < MAG - 1; i++) {
     await click();
-    await gameSeconds(0.12);
+    await gameSeconds(0.16);
   }
-  check('Pistol magazine holds 12: last round fired, HUD shows 0', (await hudText('ammo')) === '0');
+  check(`Pistol magazine holds ${MAG}: last round fired, HUD shows 0`, (await hudText('ammo')) === '0');
   await shot('04-empty-slide-locked');
   await click();
   check('Clicking on empty dry-fires and starts a reload', await st(() => window.__lastShift.vm.reloading));
-  await gameSeconds(1.5);
-  check('...and refills to 12', (await hudText('ammo')) === '12');
+  await gameSeconds(1.8);
+  check(`...and refills to ${MAG}`, (await hudText('ammo')) === String(MAG));
   for (let i = 0; i < 5; i++) {
     await click();
     await gameSeconds(0.12);
@@ -289,8 +290,8 @@ try {
   const mid = await st(() => ({ r: window.__lastShift.vm.reloading, a: window.__lastShift.vm.currentAmmo }));
   await shot('05-reload-anim');
   check('R plays the reload (counter not refilled mid-reload)', mid.r && mid.a === Number(before), `ammo ${before} mid-reload ${mid.a}`);
-  await gameSeconds(0.9);
-  check('Ammo counter refills when the reload finishes', (await hudText('ammo')) === '12');
+  await gameSeconds(1.2);
+  check('Ammo counter refills when the reload finishes', (await hudText('ammo')) === String(MAG));
   await G(() => window.__lastShift.vm.setLoadout('marksman'));
   await gameSeconds(0.6);
   await page.mouse.down({ button: 'right' });

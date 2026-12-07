@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { World } from '../World';
+import { attTier, type AttKind, type AttSet } from '../attachments';
 import { MODEL_BUILDERS, WEAPONS, WeaponId, buildSpearProp } from '../weapons';
 import { medkitTexture } from '../textures';
 import type { LootKind, LootSpawn } from './fields';
@@ -16,6 +17,8 @@ export interface LootItem {
   mesh: THREE.Group;
   /** Set for stash items: only this client knows about them. */
   private?: string;
+  /** a dropped gun keeps its scope, grip, silencer and magazine */
+  att?: AttSet;
 }
 
 export interface LootNet {
@@ -23,13 +26,17 @@ export interface LootNet {
   k: LootKind;
   w?: WeaponId;
   p: [number, number, number];
+  a?: AttSet;
 }
 
 const RING: Record<LootKind, number> = { gun: 0xffb21a, knife: 0xd8dade, spear: 0x5fd0ff, grenade: 0xff6a3a, ammo: 0xc9a227, medkit: 0x2bff78 };
 const HAND_COLORS = new Set([0x3a3f46, 0x2b3442]);
 
-export function lootLabel(it: { kind: LootKind; weapon?: WeaponId }) {
-  if (it.kind === 'gun' && it.weapon) return `${WEAPONS[it.weapon].model} ${WEAPONS[it.weapon].name}`;
+export function lootLabel(it: { kind: LootKind; weapon?: WeaponId; att?: AttSet }) {
+  if (it.kind === 'gun' && it.weapon) {
+    const ups = (Object.entries(it.att ?? {}) as [AttKind, number][]).filter(([, t]) => t).map(([k, t]) => attTier(k, t)?.name);
+    return `${WEAPONS[it.weapon].model} ${WEAPONS[it.weapon].name}${ups.length ? ` + ${ups.join(', ')}` : ''}`;
+  }
   return { knife: 'Combat knife', spear: 'Fishing spear', grenade: 'Grenades', ammo: 'Ammo box', medkit: 'Medkit', gun: 'Gun' }[it.kind];
 }
 
@@ -111,21 +118,21 @@ export class Loot {
     return g;
   }
 
-  add(id: number, kind: LootKind, weapon: WeaponId | undefined, pos: THREE.Vector3, respawn: number, dynamic: boolean, settle = true) {
+  add(id: number, kind: LootKind, weapon: WeaponId | undefined, pos: THREE.Vector3, respawn: number, dynamic: boolean, settle = true, att?: AttSet) {
     const p = settle ? this.settle(pos) : pos.clone();
     const mesh = this.model(kind, weapon);
     mesh.position.copy(p);
     this.scene.add(mesh);
-    const it: LootItem = { id, kind, weapon, pos: p, respawn, alive: true, t: 0, dynamic, mesh };
+    const it: LootItem = { id, kind, weapon, pos: p, respawn, alive: true, t: 0, dynamic, mesh, att: att && Object.keys(att).length ? att : undefined };
     this.items.push(it);
     return it;
   }
 
   /** Host: create a dropped item (dead player's gun, a thrown spear). */
-  drop(kind: LootKind, weapon: WeaponId | undefined, pos: THREE.Vector3): LootNet {
+  drop(kind: LootKind, weapon: WeaponId | undefined, pos: THREE.Vector3, att?: AttSet): LootNet {
     const id = this.nextDyn++;
-    const it = this.add(id, kind, weapon, pos, 0, true);
-    return { id: it.id, k: kind, w: weapon, p: [+it.pos.x.toFixed(2), +it.pos.y.toFixed(2), +it.pos.z.toFixed(2)] };
+    const it = this.add(id, kind, weapon, pos, 0, true, true, att);
+    return { id: it.id, k: kind, w: weapon, p: [+it.pos.x.toFixed(2), +it.pos.y.toFixed(2), +it.pos.z.toFixed(2)], a: it.att };
   }
 
   /** Remove an item completely. */
@@ -189,7 +196,7 @@ export class Loot {
   state() {
     return {
       a: this.items.filter((i) => i.alive && !i.dynamic && !i.private).map((i) => i.id),
-      d: this.items.filter((i) => i.alive && i.dynamic).map((i) => ({ id: i.id, k: i.kind, w: i.weapon, p: [+i.pos.x.toFixed(2), +i.pos.y.toFixed(2), +i.pos.z.toFixed(2)] }) as LootNet),
+      d: this.items.filter((i) => i.alive && i.dynamic).map((i) => ({ id: i.id, k: i.kind, w: i.weapon, p: [+i.pos.x.toFixed(2), +i.pos.y.toFixed(2), +i.pos.z.toFixed(2)], a: i.att }) as LootNet),
     };
   }
 
@@ -202,7 +209,7 @@ export class Loot {
     }
     const dyn = new Set(s.d.map((d) => d.id));
     for (const it of [...this.items]) if (it.dynamic && !dyn.has(it.id)) this.take(it.id);
-    for (const d of s.d) if (!this.get(d.id)) this.add(d.id, d.k, d.w, new THREE.Vector3(...d.p), 0, true, false);
+    for (const d of s.d) if (!this.get(d.id)) this.add(d.id, d.k, d.w, new THREE.Vector3(...d.p), 0, true, false, d.a);
   }
 
   update(time: number) {
