@@ -26,6 +26,7 @@ import { Battle, BattleHud } from './battle/Battle';
 import { field as getField } from './battle/fields';
 import { Rockets, ROCKET_SPEC } from './Rockets';
 import { attTier, ATT_GUNS } from './attachments';
+import { COS_BY_ID, MASTERY_CAMOS, MASTERY_GUNS, MASTERY_LEVELS } from './extras';
 import { STORE_BY_ID, UPGRADES, UpgradeId } from './store';
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'intermission' | 'victory' | 'gameover';
@@ -112,6 +113,7 @@ export interface HudState {
   owned: string[];
   roomMode: 'mission' | 'battle';
   roomField: string;
+  roomVariant: string;
   roomPlayers: { id: string; name: string; coins: number; stake: number; host: boolean; you: boolean }[];
   reserve: number;
   slotKeys: string[];
@@ -528,6 +530,23 @@ export class Game {
         this.audio.play('coin', { volume: 0.8 });
       }
       if (d.t === 'bonus' && this.battle) this.battle.onBonus(String(d.kind), d.add as number, d.total as number);
+      if (d.t === 'bounty' && this.battle) {
+        const net = this.net!;
+        if (d.total) net.bounties[String(d.id)] = d.total as number;
+        else delete net.bounties[String(d.id)];
+        const target = d.id === this.localId ? 'you' : this.battle.nameOf(String(d.id));
+        if (d.paid) this.battle.log(`${d.paid === this.localId ? 'You' : this.battle.nameOf(String(d.paid))} claimed the ${d.amount}-coin bounty on ${target}`);
+        else if (d.by) this.battle.log(`${d.by === this.localId ? 'You' : this.battle.nameOf(String(d.by))} put ${d.amount} coins on ${target}`);
+        if (d.paid === this.localId) this.coinNote(`+${d.amount} COINS · BOUNTY CLAIMED`);
+        if (d.id === this.localId && d.by) this.upNote(`There's a ${d.total}-coin bounty on your head`);
+      }
+      if (d.t === 'mastery') {
+        if (d.up) {
+          const lvl = MASTERY_LEVELS.find((m) => m.level === d.level);
+          this.coinNote(`MASTERY · ${WEAPONS[d.w as WeaponId]?.name ?? d.w} ${lvl?.name ?? ''} CAMO UNLOCKED`);
+          this.refreshAccount();
+        }
+      }
       if (d.t === 'paid') {
         const bonus = ((d.bonus as Record<string, number>) || {})[this.localId] || 0;
         if (this.battle) this.battle.bonusPaid = bonus;
@@ -535,7 +554,7 @@ export class Game {
       }
       return;
     }
-    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend', 'placed', 'trap', 'ani', 'ahit', 'abite', 'adead', 'trs', 'dig', 'trdug', 'bcrack', 'bmap'].includes(d.t)) {
+    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend', 'placed', 'trap', 'ani', 'ahit', 'abite', 'adead', 'trs', 'dig', 'trdug', 'bcrack', 'bmap', 'adreq', 'adrop', 'mortar', 'dshot'].includes(d.t)) {
       this.battle.onNet(from, d);
       return;
     }
@@ -548,7 +567,10 @@ export class Game {
         break;
       case 'p': {
         const r = this.remotes.get(from);
-        if (r) r.apply(d.s as PState);
+        if (r) {
+          r.apply(d.s as PState);
+          this.battle?.calls.remoteDrone(from, (d.s as PState).dr);
+        }
         break;
       }
       case 'rocket':
@@ -565,7 +587,7 @@ export class Game {
         if (!r || this.state === 'menu') break;
         const m = r.muzzle();
         if (d.w === 'arc') this.effects.beam(m, fromV3(d.e as V3));
-        else this.effects.tracer(m, fromV3(d.e as V3));
+        else this.effects.tracer(m, fromV3(d.e as V3), this.tracerColor(this.net?.looksOf(from).tracer));
         this.effects.sparksAt(m, 0xffc070, 2);
         const w = WEAPONS[(d.w as WeaponId) || 'rifle'];
         this.audio.play(w.sound, { pos: m, volume: 0.6, reverb: 0.4, detune: 0.04 });
@@ -1301,7 +1323,7 @@ export class Game {
           anyHit = true;
           const hp = origin.clone().addScaledVector(dir, aHit.dist);
           this.effects.sparksAt(hp, 0xb02020, 4);
-          if (pI < 3) this.effects.tracer(muzzle, hp);
+          if (pI < 3) this.effects.tracer(muzzle, hp, this.tracerColor(this.profile?.equipped.tracer));
           if (!firstEnd) firstEnd = hp;
           continue;
         }
@@ -1312,7 +1334,7 @@ export class Game {
           anyHead ||= pHit.head;
           const hp = origin.clone().addScaledVector(dir, pHit.dist);
           this.effects.sparksAt(hp, 0xff4040, 4);
-          if (pI < 3) this.effects.tracer(muzzle, hp);
+          if (pI < 3) this.effects.tracer(muzzle, hp, this.tracerColor(this.profile?.equipped.tracer));
           if (!firstEnd) firstEnd = hp;
           continue;
         }
@@ -1356,7 +1378,7 @@ export class Game {
       const end = origin.clone().addScaledVector(dir, Math.min(endDist, def.range));
       if (!firstEnd) firstEnd = end;
       if (def.id === 'arc') this.effects.beam(muzzle, end);
-      else if (pI < 3) this.effects.tracer(muzzle, end);
+      else if (pI < 3) this.effects.tracer(muzzle, end, this.tracerColor(this.profile?.equipped.tracer));
     }
     if (firstEnd && this.coop) this.net!.all({ t: 'shot', e: v3(firstEnd), w: def.id, q: quiet ? 1 : 0 });
     for (const [id, dmg] of pvp) this.net!.to(id, { t: 'bhit', dmg: +dmg.toFixed(1), head: anyHead, w: def.id, f: v3(origin) });
@@ -1415,6 +1437,19 @@ export class Game {
     } else if (this.isHost) this.onBlast(at, owner, dmg, spec.radius);
   }
 
+  /** Bought tracer colours (rainbow picks a new hue every shot). */
+  tracerColor(id?: string) {
+    const v = COS_BY_ID[id ?? '']?.value;
+    if (!v) return 0xffe2a0;
+    if (v === 'rainbow') return new THREE.Color().setHSL(Math.random(), 1, 0.6).getHex();
+    return parseInt(v.slice(1), 16);
+  }
+
+  /** A mortar shell landing (battle call-in): the same blast as a bazooka rocket. */
+  mortarShell(at: THREE.Vector3, by: string) {
+    this.explodeRocket(at, by, 'bazooka');
+  }
+
   // ---------------------------------------------------------------- profile looks and gun upgrades
   /** Starting pistol, gun skin and character skin from the signed-in profile. */
   applyProfileLooks() {
@@ -1428,6 +1463,7 @@ export class Game {
     }
     const gs = p?.equipped.gunskin ? STORE_BY_ID[p.equipped.gunskin]?.colors : undefined;
     this.vm.setSkin(gs ?? null);
+    this.vm.setCamos(Object.fromEntries(Object.entries(p?.equipped.gcamo ?? {}).filter(([, l]) => l > 0).map(([gun, l]) => [gun, MASTERY_CAMOS[l]])));
     this.vm.setOwned(p?.equipped.att);
   }
 
@@ -1612,6 +1648,7 @@ export class Game {
     }
     if (d.by !== this.localId) return;
     this.kills++;
+    if (this.coop && MASTERY_GUNS.includes(this.vm.def.id)) this.net?.serverMsg({ t: 'mkill', w: this.vm.def.id });
     const label = d.label ? `${d.label} +${d.pts}` : `+${d.pts}`;
     this.popup = (d.mult as number) > 1 ? `${label}  x${d.mult}` : label;
     this.popupId++;
@@ -1862,6 +1899,10 @@ export class Game {
       lv: this.battle ? this.battle.lives : undefined,
       sk: this.profile?.equipped.skin || undefined,
       gs: this.profile?.equipped.gunskin || undefined,
+      gc: this.profile?.equipped.gcamo?.[this.vm.def.id] || undefined,
+      vh: this.battle?.vehicles.net(),
+      dr: this.battle?.calls.dronePos(),
+      em: this.battle?.emote ? this.battle.emote.kind : undefined,
     };
     this.net!.all({ t: 'p', s });
   }
@@ -1958,7 +1999,19 @@ export class Game {
     }
     if (this.upMsgT > 0 && (this.upMsgT -= dt) <= 0) this.upMsg = '';
     this.upHintT = Math.max(0, this.upHintT - dt);
-    const menuKeys = canAct && this.handleUpgradeKeys();
+    const bt = this.battle;
+    const menuKeys = canAct && (this.handleUpgradeKeys() || (!!bt && !this.upMenu && bt.calls.handleKeys(inp)));
+    if (canAct && bt && bt.phase === 'fight') {
+      if (inp.pressed.has('KeyV')) {
+        const m = bt.vehicles.toggle();
+        if (m) this.upNote(m);
+      } else if (inp.pressed.has('KeyE') && bt.vehicles.driving) bt.vehicles.exit();
+      if (inp.pressed.has('KeyB')) {
+        const d = COS_BY_ID[this.profile?.equipped.dance ?? '']?.value;
+        if (d) bt.emote = { kind: d, t: 3.2 };
+        else this.upNote('Buy a dance in the store (LOOKS)');
+      }
+    }
     if (canAct) {
       if (!menuKeys) {
         if (inp.pressed.has('Digit1')) vm.switchTo(0);
@@ -1977,7 +2030,8 @@ export class Game {
       this.player.sensitivity = sens * fovRatio;
       this.player.look(inp);
       this.player.sensitivity = sens;
-      this.player.update(dt, inp, this.world.colliders, inp.crouchHeld);
+      if (bt?.vehicles.driving) bt.vehicles.drive(dt, inp);
+      else this.player.update(dt, inp, this.world.colliders, inp.crouchHeld);
       if (inp.reloadPressed && vm.startReload()) this.emit(true);
       this.fire(inp.firePressed, inp.fireHeld);
     } else if (!this.dead && !frozen && !building) {
@@ -2306,6 +2360,7 @@ export class Game {
       owned: this.profile?.owned ?? [],
       roomMode: net?.mode ?? 'mission',
       roomField: net?.field ?? 'ember',
+      roomVariant: net?.variant ?? 'day',
       roomPlayers: net?.inRoom ? net.players.map((p) => ({ id: p.id, name: p.name, coins: p.coins ?? 0, stake: p.stake ?? 0, host: p.id === net.hostId, you: p.id === net.id })) : [],
       reserve: this.vm.infinite || !this.vm.isGun ? -1 : this.vm.reserve[this.vm.id],
       slotKeys: this.vm.slots.map((_, i) => String(i + 1)),
@@ -2331,9 +2386,9 @@ export class Game {
   get profile() {
     return this.net?.profile ?? null;
   }
-  setRoomMode(mode: 'mission' | 'battle', fieldId?: string) {
+  setRoomMode(mode: 'mission' | 'battle', fieldId?: string, variant?: string) {
     if (!this.net?.inRoom || !this.isHost) return;
-    this.net.setMode(mode, fieldId ?? this.net.field);
+    this.net.setMode(mode, fieldId ?? this.net.field, variant ?? this.net.variant);
   }
   setStake(n: number) {
     this.net?.stake(n);

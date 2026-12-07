@@ -34,6 +34,10 @@ const BONUS = {
 const BONUS_CAP = 100;
 const POT_MULTIPLIER = 2;
 const TREASURES = 3;
+const CALL_PRICES = { uav: 40, airdrop: 100, mortar: 120, drone: 200 };
+const BOUNTY_AMOUNTS = [25, 50, 100];
+const MAX_CALLS = 30;
+const MAX_MASTERY_KILLS = 80;
 const PREMIUM = ['warden', 'phantom', 'reaper', 'hydra', 'tempest', 'arc'];
 const PREMIUM_SWAP = 5;
 const UPGRADE_PRICES = { swap: 1, scope: 2, silencer: 2, grip: 2, mag: 2 };
@@ -113,11 +117,17 @@ function send(ws, msg) {
 }
 
 function roster(room) {
-  return [...room.players.values()].map((p) => ({ id: p.id, name: p.name, coins: coinsOf(p.account), stake: p.stake || 0, skin: p.skin || '' }));
+  return [...room.players.values()].map((p) => ({ id: p.id, name: p.name, coins: coinsOf(p.account), stake: p.stake || 0, skin: p.skin || '', looks: p.looks || null }));
 }
 
 function roomInfo(room) {
-  return { t: 'room', mode: room.mode, field: room.field, hostId: room.hostId, players: roster(room), pot: room.match?.active ? room.match.pot : 0, started: room.started };
+  return { t: 'room', mode: room.mode, field: room.field, variant: room.variant || 'day', hostId: room.hostId, players: roster(room), pot: room.match?.active ? room.match.pot : 0, started: room.started, bounties: room.match?.active ? Object.fromEntries([...room.match.bounties].map(([k, v]) => [k, v.total])) : {} };
+}
+
+/** What other players see of you: gun skin, mastery camos, cosmetics, vehicles. */
+function looksOf(p) {
+  const e = p.equipped;
+  return { gs: e.gunskin, gc: e.gcamo, tracer: e.tracer, icon: e.icon, killfx: e.killfx, death: e.death, dance: e.dance, veh: p.owned.filter((i) => i.startsWith('veh-')).map((i) => i.slice(4)), vars: p.owned.filter((i) => i.startsWith('var-')).map((i) => i.slice(4)) };
 }
 
 function pushAccount(client) {
@@ -129,6 +139,8 @@ function refund(room) {
   const m = room.match;
   if (!m || !m.active) return;
   for (const [key, amt] of m.stakes) addCoins(key, amt, 'refund');
+  for (const b of m.bounties?.values() ?? []) for (const [acc, amt] of b.from) addCoins(acc, amt, 'bounty refund');
+  m.bounties?.clear();
   m.active = false;
   for (const p of room.players.values()) pushAccount(p);
 }
@@ -171,6 +183,7 @@ wss.on('connection', (ws, req) => {
     client.account = p.id;
     client.name = p.name.replace(/[^\w \-.]/g, '').slice(0, 16) || 'Player';
     client.skin = p.equipped.skin;
+    client.looks = looksOf(p);
     send(ws, accountMsg(p.id));
   });
   ws.on('pong', () => (client.alive = true));
@@ -198,6 +211,7 @@ wss.on('connection', (ws, req) => {
         const p = game.profile(client.account);
         if (p) {
           client.skin = p.equipped.skin;
+          client.looks = looksOf(p);
           client.name = p.name.replace(/[^\w \-.]/g, '').slice(0, 16) || 'Player';
         }
         send(ws, accountMsg(client.account));
@@ -241,6 +255,8 @@ wss.on('connection', (ws, req) => {
       if (!isHost || room.started) return;
       if (m.mode === 'mission' || m.mode === 'battle') room.mode = m.mode;
       if (typeof m.field === 'string') room.field = m.field.slice(0, 16);
+      // night or storm: only if the host has unlocked it
+      if (m.variant === 'day' || ((m.variant === 'night' || m.variant === 'storm') && client.looks?.vars?.includes(m.variant))) room.variant = m.variant;
       broadcast(room, roomInfo(room));
       return;
     }
@@ -273,12 +289,13 @@ wss.on('connection', (ws, req) => {
           }
           // the house doubles the pot, but only when at least two players put coins in (no farming against a friend who stakes 0)
           if ([...stakes.values()].filter((v) => v > 0).length >= 2) pot *= POT_MULTIPLIER;
-          room.match = { stakes, pot, active: true, buildUntil: now + BUILD_WINDOW, bought: new Map(), bonus: new Map(), treasures: new Set(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
+          room.match = { stakes, pot, active: true, buildUntil: now + BUILD_WINDOW, bought: new Map(), bonus: new Map(), treasures: new Set(), bounties: new Map(), mkills: new Map(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
           for (const p of room.players.values()) pushAccount(p);
         }
       } else if (!v && room.started && room.match?.active) {
         refund(room); // ended without a winner
       }
+      if (v && !room.started) room.mkills = new Map();
       room.started = v;
       broadcast(room, roomInfo(room));
       return;
@@ -323,6 +340,69 @@ wss.on('connection', (ws, req) => {
       pushAccount(client);
       return;
     }
+    if (m.t === 'call') {
+      // battle call-ins and bounties, paid from your coins during the fight
+      const match = room.match;
+      const reply = (ok, error) => send(ws, { t: 'called', rid: m.rid, ok, error, kind: m.kind });
+      if (room.mode !== 'battle' || !match?.active || !client.account) return reply(false, 'Only during a battle');
+      if (m.kind === 'bounty') {
+        const target = String(m.target);
+        const amount = Number(m.amount);
+        if (!BOUNTY_AMOUNTS.includes(amount) || target === client.id || !match.players.has(target)) return reply(false, 'Can’t put a bounty on that');
+        if (!addCoins(client.account, -amount, 'bounty')) return reply(false, 'Not enough coins');
+        const b = match.bounties.get(target) || { total: 0, from: [] };
+        b.total += amount;
+        b.from.push([client.account, amount]);
+        match.bounties.set(target, b);
+        reply(true);
+        pushAccount(client);
+        broadcast(room, { t: 'bounty', id: target, total: b.total, by: client.id, amount });
+        return;
+      }
+      const price = CALL_PRICES[m.kind];
+      if (!price) return reply(false, 'No such call-in');
+      if (now < match.buildUntil) return reply(false, 'Wait for the fight to start');
+      const used = match.calls?.get(client.id) || 0;
+      if (used >= MAX_CALLS) return reply(false, 'That’s enough call-ins for one match');
+      if (!addCoins(client.account, -price, `call:${m.kind}`)) return reply(false, 'Not enough coins');
+      (match.calls ||= new Map()).set(client.id, used + 1);
+      reply(true);
+      pushAccount(client);
+      return;
+    }
+    if (m.t === 'died') {
+      // the victim reports who killed them: pays out any bounty on their head
+      const match = room.match;
+      if (room.mode !== 'battle' || !match?.active) return;
+      const by = String(m.by || '');
+      const b = match.bounties.get(client.id);
+      const killer = match.players.get(by);
+      if (!b || !killer || by === client.id) return;
+      match.bounties.delete(client.id);
+      addCoins(killer, b.total, 'bounty claimed');
+      broadcast(room, { t: 'bounty', id: client.id, total: 0, paid: by, amount: b.total });
+      const kc = [...room.players.values()].find((p) => p.id === by);
+      if (kc) pushAccount(kc);
+      return;
+    }
+    if (m.t === 'mkill') {
+      // weapon mastery: a kill with a gun (capped per match)
+      if (!client.account || !room.started) return;
+      const match = room.match;
+      const key = `${client.id}`;
+      const counts = match?.mkills ?? (room.mkills ||= new Map());
+      const n = counts.get(key) || 0;
+      if (n >= MAX_MASTERY_KILLS) return;
+      counts.set(key, n + 1);
+      const r = game.addMasteryKill(client.account, String(m.w || ''));
+      if (r) send(ws, { t: 'mastery', w: String(m.w), ...r });
+      if (r?.up) {
+        const p = game.profile(client.account);
+        if (p) client.looks = looksOf(p);
+        broadcast(room, roomInfo(room));
+      }
+      return;
+    }
     if (m.t === 'bonus') {
       // battle bonuses: headshots, clean kills, animals, treasure. Capped per player and paid with the pot.
       const match = room.match;
@@ -358,6 +438,12 @@ wss.on('connection', (ws, req) => {
       }
       const byPeer = {};
       for (const [peer, acc] of match.players) if (bonuses[acc]) byPeer[peer] = bonuses[acc];
+      // bounties: whoever survives with a price on their head keeps it; the rest go back
+      for (const [target, b] of match.bounties) {
+        if (target === String(m.id)) addCoins(key, b.total, 'bounty survived');
+        else for (const [acc, amt] of b.from) addCoins(acc, amt, 'bounty refund');
+      }
+      match.bounties.clear();
       broadcast(room, { t: 'paid', id: String(m.id), name: nameOf(key), pot: match.pot, bonus: byPeer });
       for (const p of room.players.values()) pushAccount(p);
       return;

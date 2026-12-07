@@ -1,10 +1,23 @@
 // Thin WebSocket client for co-op rooms. The server is a relay; game rules live in Game.ts.
 
+export interface Looks {
+  gs?: string;
+  gc?: Record<string, number>;
+  tracer?: string;
+  icon?: string;
+  killfx?: string;
+  death?: string;
+  dance?: string;
+  veh?: string[];
+  vars?: string[];
+}
 export interface Peer {
   id: string;
   name: string;
   coins?: number;
   stake?: number;
+  skin?: string;
+  looks?: Looks | null;
 }
 
 export interface Account {
@@ -24,6 +37,8 @@ export class Net {
   code = '';
   hostId = '';
   players: Peer[] = [];
+  variant = 'day';
+  bounties: Record<string, number> = {};
   connected = false;
   error = '';
   account: Account | null = null;
@@ -126,6 +141,8 @@ export class Net {
           case 'room':
             this.mode = m.mode as RoomMode;
             this.field = m.field as string;
+            this.variant = (m.variant as string) || 'day';
+            this.bounties = (m.bounties as Record<string, number>) || {};
             this.hostId = m.hostId as string;
             this.players = m.players as Peer[];
             this.pot = (m.pot as number) || 0;
@@ -133,6 +150,7 @@ export class Net {
             this.onRoster();
             this.onMessage('server', m);
             break;
+          case 'called':
           case 'bought': {
             const cb = this.buys.get(m.rid as number);
             if (cb) {
@@ -142,6 +160,8 @@ export class Net {
             break;
           }
           case 'aborted':
+          case 'bounty':
+          case 'mastery':
           case 'bonus':
           case 'paid':
           case 'reward':
@@ -236,12 +256,30 @@ export class Net {
       this.raw({ t: 'buy', item, rid });
     });
   }
+  /** A battle call-in or bounty, paid on the server. Resolves to '' or an error. */
+  call(kind: string, extra: Record<string, unknown> = {}) {
+    const rid = this.rid++;
+    return new Promise<string>((resolve) => {
+      const timer = setTimeout(() => {
+        this.buys.delete(rid);
+        resolve('The server did not answer');
+      }, 5000);
+      this.buys.set(rid, (err) => {
+        clearTimeout(timer);
+        resolve(err);
+      });
+      this.raw({ t: 'call', kind, rid, ...extra });
+    });
+  }
+  looksOf(id: string): Looks {
+    return this.players.find((p) => p.id === id)?.looks ?? {};
+  }
   unbuy(item: string) {
     this.raw({ t: 'unbuy', item });
   }
 
-  setMode(mode: RoomMode, field: string) {
-    this.raw({ t: 'setmode', mode, field });
+  setMode(mode: RoomMode, field: string, variant?: string) {
+    this.raw({ t: 'setmode', mode, field, variant });
   }
   stake(amount: number) {
     this.raw({ t: 'stake', amount });

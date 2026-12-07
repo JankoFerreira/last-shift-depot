@@ -164,8 +164,9 @@ export class Effects {
     this.smoke.setScale(s);
   }
 
-  tracer(from: THREE.Vector3, to: THREE.Vector3) {
+  tracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffe2a0) {
     const t = this.tracers[this.tracerIdx];
+    (t.line.material as THREE.LineBasicMaterial).color.setHex(color);
     this.tracerIdx = (this.tracerIdx + 1) % this.tracers.length;
     // start a little way down the barrel line so it reads as a streak
     const start = this.tmp.copy(from).lerp(to, Math.min(0.5, 1.5 / Math.max(0.01, from.distanceTo(to))));
@@ -188,6 +189,42 @@ export class Effects {
     this.scene.add(mesh);
     this.beams.push({ mesh, life: 0.5 });
     this.flash(to, 0.8, 0.12, color);
+  }
+
+  /** Kill effects (cosmetics): confetti, a lightning bolt, a fireball or a black hole at a point. */
+  killFx(kind: string, at: THREE.Vector3) {
+    const p = at.clone();
+    if (kind === 'confetti') {
+      const cols = [0xff3a3a, 0xffd24a, 0x3aff8a, 0x3ab0ff, 0xff3fd0];
+      for (let i = 0; i < 60; i++) {
+        const v = new THREE.Vector3((Math.random() - 0.5) * 8, 4 + Math.random() * 6, (Math.random() - 0.5) * 8);
+        this.sparks.emit(p.clone().setY(p.y + 1.2), v, 1.2 + Math.random(), 0.12, cols[i % cols.length], 9, 0);
+      }
+    } else if (kind === 'lightning') {
+      const pts: THREE.Vector3[] = [];
+      let x = p.x;
+      let z = p.z;
+      for (let y = p.y + 40; y > p.y; y -= 3) {
+        x += (Math.random() - 0.5) * 2;
+        z += (Math.random() - 0.5) * 2;
+        pts.push(new THREE.Vector3(x, y, z));
+      }
+      pts.push(p.clone());
+      for (let i = 0; i < pts.length - 1; i++) this.beam(pts[i], pts[i + 1], 0xbfe6ff);
+      this.flash(p, 3, 0.25, 0xbfe6ff);
+    } else if (kind === 'fire') {
+      this.explosion(p.clone().setY(p.y + 1), true, 0xff6a1a);
+      for (let i = 0; i < 30; i++) this.sparks.emit(p.clone().setY(p.y + 0.5), new THREE.Vector3((Math.random() - 0.5) * 3, 3 + Math.random() * 5, (Math.random() - 0.5) * 3), 1, 0.25, 0xff8a2a, -2, 2);
+    } else if (kind === 'void') {
+      for (let i = 0; i < 70; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 2 + Math.random() * 2;
+        const from = p.clone().add(new THREE.Vector3(Math.cos(a) * r, 1 + Math.random() * 1.5, Math.sin(a) * r));
+        const v = p.clone().setY(p.y + 1.2).sub(from).multiplyScalar(2.2);
+        this.sparks.emit(from, v, 0.5, 0.14, i % 2 ? 0x8a3aff : 0x111111, 0, 1);
+      }
+      this.flash(p.clone().setY(p.y + 1.2), 2, 0.4, 0x8a3aff);
+    }
   }
 
   impact(point: THREE.Vector3, normal: THREE.Vector3) {

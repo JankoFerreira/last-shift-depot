@@ -4,6 +4,8 @@ import { patternTexture, paintWeapon, shade } from './skins';
 import { STORE_BY_ID } from './store';
 import type { Target } from './Enemies';
 import { MODEL_BUILDERS, type WeaponId } from './weapons';
+import { MASTERY_CAMOS, type VehicleId } from './extras';
+import { vehicleModel } from './battle/Vehicles';
 
 /** Network snapshot of a player, sent ~15 times a second. */
 export interface PState {
@@ -21,6 +23,10 @@ export interface PState {
   lv?: number; // battle mode: lives left
   sk?: string; // store skin
   gs?: string; // gun skin
+  gc?: number; // mastery camo level on the held gun
+  vh?: [string, number, number, number, number, number, number, number]; // vehicle: kind, x, y, z, yaw, pitch, roll, driving
+  dr?: [number, number, number]; // attack drone
+  em?: string; // dancing
 }
 
 const SPH = [
@@ -62,6 +68,7 @@ export class RemotePlayer {
   applySkin(id: string) {
     this.skin = id;
     const c = id ? STORE_BY_ID[id]?.colors : undefined;
+    this.animated = !!c?.animated;
     const P = this.parts;
     const tex = patternTexture(c);
     const metal = c?.pattern === 'metal';
@@ -79,14 +86,81 @@ export class RemotePlayer {
   }
 
   gunSkin = '';
+  private animated = false;
+  veh: PState['vh'];
+  private vehMesh: THREE.Group | null = null;
+  private vehKind = '';
+  emote = '';
+  private emoteT = 0;
+  private bountyTag: THREE.Sprite | null = null;
+  bounty = 0;
+  /** A price on their head: shown over the name tag. */
+  setBounty(n: number) {
+    if (n === this.bounty) return;
+    this.bounty = n;
+    if (this.bountyTag) this.group.remove(this.bountyTag);
+    this.bountyTag = null;
+    if (n > 0) {
+      this.bountyTag = makeTag(`◉ ${n} BOUNTY`, 0xffb21a);
+      this.bountyTag.position.y = 2.6;
+      this.group.add(this.bountyTag);
+    }
+  }
+  /** Their vehicle (if they've called it). */
+  private updateVehicle(dt: number) {
+    const v = this.veh;
+    const scene = this.group.parent;
+    if (!v || !scene) {
+      if (this.vehMesh) this.vehMesh.parent?.remove(this.vehMesh);
+      this.vehMesh = null;
+      return;
+    }
+    if (!this.vehMesh || this.vehKind !== v[0]) {
+      if (this.vehMesh) this.vehMesh.parent?.remove(this.vehMesh);
+      this.vehMesh = vehicleModel(v[0] as VehicleId);
+      this.vehKind = v[0];
+      this.vehMesh.position.set(v[1], v[2], v[3]);
+      scene.add(this.vehMesh);
+    }
+    const m = this.vehMesh;
+    if (m.parent !== scene) scene.add(m);
+    m.position.lerp(new THREE.Vector3(v[1], v[2], v[3]), Math.min(1, dt * 12));
+    m.rotation.set(v[5], v[4], -v[6], 'YXZ');
+    for (const w of (m.userData.wheels as THREE.Mesh[] | undefined) ?? []) w.rotation.x += dt * 8 * (v[7] ? 1 : 0);
+  }
+  /** Dances (bought in the store, B to play; also when they win). */
+  private updateEmote(dt: number, P: OperatorParts) {
+    if (!this.emote) return;
+    this.emoteT += dt;
+    const t = this.emoteT;
+    if (this.emote === 'spin') this.group.rotation.y += t * 6;
+    else if (this.emote === 'jacks') {
+      const k = Math.abs(Math.sin(t * 6));
+      P.armL.rotation.set(0, 0, 0.3 + k * 2.4);
+      P.armR.rotation.set(0, 0, -0.3 - k * 2.4);
+      P.legL.rotation.z = k * 0.35;
+      P.legR.rotation.z = -k * 0.35;
+      P.hips.position.y += k * 0.15;
+    } else if (this.emote === 'wave') {
+      P.armR.rotation.set(-2.9, 0, -0.3 + Math.sin(t * 9) * 0.4);
+      P.elbowR.rotation.x = -0.4;
+    } else if (this.emote === 'floss') {
+      const k = Math.sin(t * 8);
+      P.armL.rotation.set(0.2, 0, 0.5 + k * 0.6);
+      P.armR.rotation.set(0.2, 0, -0.5 + k * 0.6);
+      P.hips.rotation.y = -k * 0.35;
+    }
+  }
   private guns = new Map<WeaponId, THREE.Group>();
   held: WeaponId | '' = '';
   /** Show the gun they're actually holding, in their gun skin. */
-  private showGun(w: WeaponId, gs: string) {
+  private showGun(w: WeaponId, gsIn: string, gc = 0) {
+    const gs = gc ? `m${gc}` : gsIn;
     if (w === this.held && gs === this.gunSkin) return;
+    const colorsOf = (k: string) => (k.startsWith('m') ? MASTERY_CAMOS[Number(k.slice(1))] ?? null : k ? STORE_BY_ID[k]?.colors ?? null : null);
     if (gs !== this.gunSkin) {
       this.gunSkin = gs;
-      const colors = gs ? STORE_BY_ID[gs]?.colors ?? null : null;
+      const colors = colorsOf(gs);
       for (const g of this.guns.values()) paintWeapon(g, colors);
     }
     this.held = w;
@@ -100,7 +174,7 @@ export class RemotePlayer {
         if (role === 'glove' || role === 'sleeve') o.visible = false; // first-person hands
         o.castShadow = true;
       });
-      paintWeapon(m.group, gs ? STORE_BY_ID[gs]?.colors ?? null : null);
+      paintWeapon(m.group, colorsOf(gs));
       g = new THREE.Group();
       // first-person models point down -Z at about 40% scale; the body faces +Z
       m.group.rotation.y = Math.PI;
@@ -139,7 +213,12 @@ export class RemotePlayer {
     this.interact = !!s.it;
     if (s.lv !== undefined) this.lives = s.lv;
     if ((s.sk ?? '') !== this.skin) this.applySkin(s.sk ?? '');
-    this.showGun(s.w, s.gs ?? '');
+    this.showGun(s.w, s.gs ?? '', s.gc ?? 0);
+    this.veh = s.vh;
+    if ((s.em ?? '') !== this.emote) {
+      this.emote = s.em ?? '';
+      this.emoteT = 0;
+    }
     if (s.n && s.n !== this.name) {
       this.name = s.n;
       this.group.remove(this.tag);
@@ -181,6 +260,24 @@ export class RemotePlayer {
     P.torso.rotation.x = -this.pitch * 0.8;
     P.head.rotation.x = -this.pitch * 0.25;
     P.armR.rotation.x = -0.55 - (this.held === 'knife' ? 0.6 : 0);
+    this.updateVehicle(dt);
+    if (!this.emote) {
+      // back to holding the gun
+      P.armL.rotation.set(-0.95, 0, 0.55);
+      P.armR.rotation.y = 0;
+      P.armR.rotation.z = -0.15;
+      P.elbowR.rotation.x = -1.15;
+      P.hips.rotation.y = 0;
+      P.legL.rotation.z = P.legR.rotation.z = 0;
+    }
+    this.updateEmote(dt, P);
+    if (this.animated) {
+      // crate skins shimmer through colours
+      const h = (time * 0.06) % 1;
+      P.armor.color.setHSL(h, 0.45, 0.72);
+      P.suit.color.setHSL((h + 0.5) % 1, 0.4, 0.7);
+      P.visor.emissive.setHSL((h + 0.25) % 1, 1, 0.55);
+    }
     this.group.visible = this.alive && !this.hidden;
     // in battle, name tags don't show through walls
     (this.tag.material as THREE.SpriteMaterial).depthTest = this.battle;

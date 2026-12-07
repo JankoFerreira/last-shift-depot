@@ -307,8 +307,15 @@ export class Viewmodel {
     this.skin = skin;
     for (const m of this.models.values()) this.paint(m);
   }
+  /** mastery camos per gun (they beat the global gun skin) */
+  private camos: Record<string, SkinColors> = {};
+  setCamos(c: Record<string, SkinColors>) {
+    this.camos = c;
+    for (const [id, m] of this.models) paintWeapon(m.group, this.camos[id] ?? this.skin);
+  }
   private paint(m: WeaponModel) {
-    paintWeapon(m.group, this.skin);
+    const id = [...this.models.entries()].find(([, x]) => x === m)?.[0];
+    paintWeapon(m.group, (id && this.camos[id]) || this.skin);
   }
   get busy() {
     return this.reloading || this.lowerT > 0 || this.equipT > 0.15 || this.throwT > 0;
@@ -330,9 +337,9 @@ export class Viewmodel {
     if (!m) {
       m = MODEL_BUILDERS[id]();
       m.group.visible = false;
+      this.models.set(id, m);
       this.paint(m);
       this.gun.add(m.group);
-      this.models.set(id, m);
       this.refreshAttachments(id);
     }
     return m;
@@ -529,6 +536,15 @@ export class Viewmodel {
   }
 
   update(dt: number, o: ViewUpdate) {
+    const camo = this.camos[this.id];
+    if (camo?.animated) {
+      // Dark Matter: the glow drifts through colours
+      const h = (performance.now() / 6000) % 1;
+      this.models.get(this.id)?.group.traverse((x) => {
+        const m = (x as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (m?.userData?.role === 'accent') m.emissive.setHSL(h, 1, 0.5);
+      });
+    }
     const d = this.def;
     const m = this.model(this.id);
     this.cooldown = Math.max(0, this.cooldown - dt);

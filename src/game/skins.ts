@@ -10,6 +10,8 @@ export interface SkinColors {
   pattern?: Pattern;
   /** extra camo colours, darkest last */
   palette?: number[];
+  /** slowly shifting colours (crate exclusives, Dark Matter) */
+  animated?: boolean;
 }
 
 const cache = new Map<string, THREE.CanvasTexture>();

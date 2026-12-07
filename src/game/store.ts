@@ -2,8 +2,9 @@
 // Prices are checked on the server (server/app.ts imports this file).
 import type { SkinColors } from './skins';
 import { ATT_GUNS, ATT_GUN_NAMES, ATT_TIERS, attId, type AttKind, type AttSet } from './attachments';
+import { COSMETICS, CRATE_SKINS, VARIANTS, VEHICLES, type CosSlot } from './extras';
 
-export type StoreKind = 'skin' | 'gunskin' | 'pistol' | 'att' | 'gun';
+export type StoreKind = 'skin' | 'gunskin' | 'pistol' | 'att' | 'gun' | 'vehicle' | 'cosmetic' | 'variant';
 
 export interface StoreItem {
   id: string;
@@ -18,6 +19,10 @@ export interface StoreItem {
   /** attachments: which kind and tier */
   att?: AttKind;
   tier?: number;
+  /** cosmetics: which slot */
+  slot?: CosSlot;
+  /** only from mystery crates, can't be bought */
+  crate?: boolean;
 }
 
 export const STORE: StoreItem[] = [
@@ -60,6 +65,12 @@ export const STORE: StoreItem[] = [
   { id: 'pistol-magnum', kind: 'pistol', name: 'Ironclad .50', price: 180, blurb: 'Hand cannon: 95 damage a shot, one-shots most heads.', weapon: 'magnum' },
 ];
 
+// crate-only skins, vehicles, cosmetics and map weather
+for (const c of CRATE_SKINS) STORE.push({ id: c.id, kind: 'skin', name: c.name, price: 0, blurb: c.blurb, colors: c.colors, crate: true });
+for (const [id, v] of Object.entries(VEHICLES)) STORE.push({ id: `veh-${id}`, kind: 'vehicle', name: v.name, price: v.price, blurb: v.blurb });
+for (const c of COSMETICS) STORE.push({ id: c.id, kind: 'cosmetic', name: c.name, price: c.price, blurb: c.blurb, slot: c.slot, crate: c.crate });
+for (const [id, v] of Object.entries(VARIANTS)) STORE.push({ id: `var-${id}`, kind: 'variant', name: v.name, price: v.price, blurb: v.blurb });
+
 // gun attachments: every tier each gun can take
 for (const [gun, kinds] of Object.entries(ATT_GUNS))
   for (const [kind, tiers] of Object.entries(kinds) as [AttKind, number[]][])
@@ -88,7 +99,22 @@ export interface Profile {
   coins: number;
   wins: number;
   owned: string[];
-  equipped: { skin: string; gunskin: string; pistol: string; fav: string; att: Record<string, AttSet> };
+  equipped: {
+    skin: string;
+    gunskin: string;
+    pistol: string;
+    fav: string;
+    att: Record<string, AttSet>;
+    tracer: string;
+    icon: string;
+    killfx: string;
+    death: string;
+    dance: string;
+    /** mastery camo level chosen per gun */
+    gcamo: Record<string, number>;
+    /** kills per gun (server-counted) */
+    mastery: Record<string, number>;
+  };
 }
 
 export const STARTING_COINS = 100;

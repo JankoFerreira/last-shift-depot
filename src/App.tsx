@@ -628,6 +628,16 @@ export default function App() {
                         </button>
                       ))}
                     </div>
+                    <div className="seg weather">
+                      {(['day', 'night', 'storm'] as const).map((v) => {
+                        const locked = v !== 'day' && !(hud.owned ?? []).includes(`var-${v}`);
+                        return (
+                          <button key={v} className={hud.roomVariant === v ? 'sel' : ''} data-testid={`variant-${v}`} disabled={!hud.isHost || locked} title={locked ? 'Unlock it in the store (GARAGE)' : ''} onClick={() => g().setRoomMode('battle', hud.roomField, v)}>
+                            {v === 'day' ? '☀ DAY' : v === 'night' ? `☾ NIGHT${locked ? ' 🔒' : ''}` : `⛈ STORM${locked ? ' 🔒' : ''}`}
+                          </button>
+                        );
+                      })}
+                    </div>
                     <div className="hint">You start on the map you pick. Every 7 minutes the map breaks apart and everyone drops into the next one, keeping their guns, health and lives.</div>
                     <div className="section-label">STAKES · WINNER TAKES THE POT · DOUBLED WHEN 2+ PLAYERS STAKE</div>
                     <div className="stakes" data-testid="stakes">
@@ -950,6 +960,51 @@ export default function App() {
       )}
       {showStore && s === 'menu' && auth.status === 'signed-in' && <StoreScreen onClose={() => setShowStore(false)} onChanged={() => g().refreshAccount()} />}
 
+      {hud?.battle?.calls.menu && playing && (
+        <div className="upmenu callmenu" data-testid="callmenu">
+          <div className="up-title">CALL-INS · ◉ {hud.account?.coins ?? 0}</div>
+          {hud.battle.calls.bounty ? (
+            <>
+              {hud.battle.calls.targets.map((t, i) => (
+                <div key={t.id} className="up-opt">
+                  <kbd>{i + 1}</kbd>
+                  <b>Bounty on {t.name}</b>
+                  <span className="price">◉ 50</span>
+                </div>
+              ))}
+              <div className="up-foot">Hold Shift for 100 · whoever kills them collects it · C closes</div>
+            </>
+          ) : (
+            <>
+              {hud.battle.calls.options.map((o) => (
+                <div key={o.id} className={`up-opt ${o.why ? 'off' : ''}`}>
+                  <kbd>{o.key}</kbd>
+                  <b>{o.label}</b>
+                  <span className="price">◉ {o.price}</span>
+                  <small className="blurb">{o.why || o.blurb}</small>
+                </div>
+              ))}
+              <div className="up-opt">
+                <kbd>5</kbd>
+                <b>Put a bounty on someone</b>
+                <span className="price">◉ 50+</span>
+              </div>
+              <div className="up-foot">Airdrops and mortars land where you aim · C closes</div>
+            </>
+          )}
+        </div>
+      )}
+      {hud?.battle && playing && hud.battle.phase === 'fight' && (
+        <div className="extras-hud">
+          {hud.battle.vehicle.driving && <div className="speedo" data-testid="speedo">{hud.battle.vehicle.speed} km/h · V to get out</div>}
+          {hud.battle.calls.uav > 0 && <div className="pill">UAV {hud.battle.calls.uav}s</div>}
+          {hud.battle.calls.drone > 0 && <div className="pill">DRONE {hud.battle.calls.drone}s</div>}
+          {hud.battle.myBounty > 0 && <div className="pill warn">◉ {hud.battle.myBounty} BOUNTY ON YOU</div>}
+          {hud.battle.dancing && <div className="pill">DANCING</div>}
+          {hud.battle.calls.msg && <div className="pill">{hud.battle.calls.msg}</div>}
+          <div className="keys">C call-ins{hud.battle.vehicle.owned.length ? ` · V ${hud.battle.vehicle.out ? 'vehicle' : 'call vehicle'}${hud.battle.vehicle.cooldown && !hud.battle.vehicle.out ? ` (${hud.battle.vehicle.cooldown}s)` : ''}` : ''} · B dance</div>
+        </div>
+      )}
       {hud?.upgrade && hud.upgrade.open && playing && (
         <div className="upmenu" data-testid="upmenu">
           <div className="up-title">

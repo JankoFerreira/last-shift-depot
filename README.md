@@ -44,6 +44,17 @@ The **STORE** button (next to your coin balance) sells:
 | Gun upgrades | Per gun, kept for good (see below). |
 | Favourite gun | Free. The gun you get from a quick swap. |
 
+**More things to spend coins on:**
+
+| Store tab | What |
+| --- | --- |
+| GARAGE & MAPS | **Raptor Quad Bike** 600 and **Marlin Speedboat** 450. In battles press **V** to call your vehicle beside you (every 45 s; the boat if you're near water), **V** or **E** to get in and out, **W/S** throttle, **A/D** steer, **Space** brake. Ramming people or animals at speed hurts them. Others see your vehicle. **Night maps** 400 and **Storm maps** 400: the host picks ☀ / ☾ / ⛈ in the lobby (night: dark, moonlight and a torch on your gun; storm: rain, fog, lightning and thunder). |
+| LOOKS | Everyone in your match sees these: tracer colours (red, toxic, void, gold, rainbow), a kill-feed icon (☠ 🔥 ⚡ 👑 🐉), a kill effect on whoever you kill (confetti, lightning, inferno), a death sound (sad trombone, scream, robot shutdown, self destruct) and a dance (**B** in battles, and automatically when you win). |
+| MYSTERY CRATES | 100 coins: coins (2% chance of a 1,000 jackpot), skins, gun skins, attachments, cosmetics, a small chance of a premium gun, and crate-only exclusives (Aurora, Inferno and Glitch shifting-colour skins, the 👻 icon, the Black Hole kill effect). Never something you already own. |
+| MASTERY | Kills with a gun level it up and unlock its camos: Bronze 10, Silver 25, Gold 50, Diamond 100, Dark Matter 200 (animated). Pay to skip a level (150–1,500). Mastery camos beat your gun skin on that gun, and others see them. |
+
+**Call-ins** (battles, press **C** during the fight, then a number): 1 **UAV scan** 40 (everyone on your map for 20 s), 2 **Airdrop** 100 (a crate parachutes where you aim, red smoke marks it, it holds a premium gun with attachments plus supplies, and anyone can grab it), 3 **Mortar strike** 120 (six shells where you aim after 3 s), 4 **Attack drone** 200 (follows you for 45 s and shoots at anyone nearby), 5 **Bounty** (50 coins on a player, Shift for 100; whoever kills them collects it, and if they win they keep it).
+
 **Gun upgrades** (STORE → GUN UPGRADES, pick a gun). Bought upgrades are always on that kind of gun, in missions and battles, and you can swap tiers or take them off for free:
 
 | Upgrade | Tiers |
@@ -267,7 +278,7 @@ Best scores are saved separately for each difficulty in `localStorage`.
 - shared objective progress
 - extraction waiting for everyone, and the host deploying the squad to the next arena
 
-`tests/battle.mjs` covers stakes, the build phase, traps, loot, kills, spears, the radar, wild animals (syncing, charging, biting, dying), bonuses, treasure and the doubled payout. `tests/store.mjs` covers signing up through the Login Kit, buying and equipping in the store, the server refusing what you can't afford, the U upgrades and a rocket kill. All of them sign up through the real Login Kit screen (`tests/auth.mjs`).
+`tests/battle.mjs` covers stakes, the build phase, traps, loot, kills, spears, the radar, wild animals (syncing, charging, biting, dying), bonuses, treasure and the doubled payout. `tests/store.mjs` covers signing up through the Login Kit, buying and equipping in the store, the server refusing what you can't afford, the U upgrades and a rocket kill. All of them sign up through the real Login Kit screen (`tests/auth.mjs`). `tests/extras.mjs` (run with the server's `DATA_DIR` set, to top up test coins) covers vehicles, cosmetics, call-ins, bounties, crates, mastery and night maps.
 
 ```bash
 npx playwright install chromium   # one-time browser download for the test runner

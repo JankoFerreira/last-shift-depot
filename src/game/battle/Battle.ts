@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { ATT_GUNS, ATT_KINDS, type AttSet } from '../attachments';
+import { COS_BY_ID, MASTERY_GUNS } from '../extras';
+import { Vehicles } from './Vehicles';
+import { CallIns } from './CallIns';
+import { applyWeather, type Weather } from './weather';
 import type { Game } from '../Game';
 import type { NetMsg } from '../Net';
 import { GUNS, PISTOLS, WEAPONS, WeaponId, buildSpearProp } from '../weapons';
@@ -51,7 +55,7 @@ export const MAP_TIME = 420;
 const CRACK_TIME = 20;
 const DROP_HEIGHT = 70;
 /** messages about things that belong to one map (ignored if they arrive after a map change) */
-const MAP_BOUND = new Set(['loot', 'loot+', 'taken', 'take', 'drop', 'trs', 'trdug', 'dig', 'ani', 'ahit', 'adead', 'placed', 'trap', 'spear']);
+const MAP_BOUND = new Set(['loot', 'loot+', 'taken', 'take', 'drop', 'trs', 'trdug', 'dig', 'ani', 'ahit', 'adead', 'placed', 'trap', 'spear', 'adreq', 'adrop', 'mortar', 'dshot']);
 
 /** Only keep attachment tiers that gun can actually take. */
 function sanitizeAtt(gun: string, a: unknown): AttSet | undefined {
@@ -106,6 +110,10 @@ export interface BattleHud {
   youWon: boolean;
   reserve: number;
   time: number;
+  calls: { menu: boolean; bounty: boolean; options: { id: string; key: string; label: string; price: number; blurb: string; why: string }[]; targets: { id: string; name: string }[]; msg: string; uav: number; drone: number };
+  vehicle: { owned: string[]; driving: boolean; cooldown: number; out: boolean; speed: number };
+  myBounty: number;
+  dancing: string;
   /** seconds until this map breaks apart (shown in the last 60 s), 0 otherwise */
   mapIn: number;
   /** the map is breaking: seconds left */
@@ -165,6 +173,11 @@ export class Battle {
   private digId = -1;
   feed: { t: number; text: string }[] = [];
   /** map rotation: the fields in play order, which one we're on and time spent on it */
+  vehicles: Vehicles;
+  weather: Weather | null = null;
+  calls: CallIns;
+  /** emote: which dance and seconds left */
+  emote: { kind: string; t: number } | null = null;
   rotation: FieldDef[];
   mapIndex = 0;
   mapTime = 0;
@@ -199,6 +212,9 @@ export class Battle {
     const at = Math.max(0, all.findIndex((f) => f.id === field.id));
     this.rotation = [...all.slice(at), ...all.slice(0, at)];
     if (g.net) g.net.stamp = () => ({ mi: this.mapIndex });
+    this.vehicles = new Vehicles(g);
+    this.calls = new CallIns(g, this);
+    this.weather = applyWeather(g, g.net?.variant);
     this.loot = new Loot(g.scene, g.world, field.loot);
     this.placeables = new Placeables(g.scene, g.world, g.localId);
     this.animals = new Animals(g.scene, g.world, field.water);
@@ -253,6 +269,12 @@ export class Battle {
     this.flashT = Math.max(0, this.flashT - dt * 0.8);
     this.updateMapClock(dt);
     this.updateDrop();
+    this.vehicles.update(dt);
+    this.weather?.update(dt);
+    this.calls.update(dt);
+    if (this.emote && (this.emote.t -= dt) <= 0) this.emote = null;
+    const bounties = g.net?.bounties ?? {};
+    for (const r of g.remotes.values()) r.setBounty(bounties[r.id] ?? 0);
     if (this.phase === 'build') {
       this.buildT -= dt;
       this.updateBuild();
@@ -552,8 +574,14 @@ export class Battle {
     const how = ANIMAL_NAMES[w as AnimalKind] ? `was mauled by a ${ANIMAL_NAMES[w as AnimalKind]}` : w === 'lava' ? 'fell into the lava' : w === 'blast' ? 'was blown up' : SHOP_BY_ID[w as ShopId] ? `walked into their own ${SHOP_BY_ID[w as ShopId].name.toLowerCase()}` : '';
     if (by && by !== id) {
       const killer = this.nameOf(by);
-      const wname = WEAPONS[w as WeaponId]?.name ?? SHOP_BY_ID[w as ShopId]?.name ?? (w === 'blast' ? 'blast' : '');
-      this.log(`${killer} ▸ ${victim}${wname ? ` (${wname})` : ''}`);
+      const wname = WEAPONS[w as WeaponId]?.name ?? SHOP_BY_ID[w as ShopId]?.name ?? ({ blast: 'blast', drone: 'attack drone', quad: 'run over', boat: 'run over' } as Record<string, string>)[w] ?? '';
+      const icon = COS_BY_ID[(by === this.me ? g.profile?.equipped.icon : g.net?.looksOf(by).icon) ?? '']?.value;
+      this.log(`${icon ? `${icon} ` : ''}${killer} ▸ ${victim}${wname ? ` (${wname})` : ''}`);
+      // the killer's kill effect at the victim
+      const fx = COS_BY_ID[(by === this.me ? g.profile?.equipped.killfx : g.net?.looksOf(by).killfx) ?? '']?.value;
+      const at = id === this.me ? g.player.pos : g.remotes.get(id)?.pos;
+      if (fx && at) g.effects.killFx(fx, at);
+      if (by === this.me && MASTERY_GUNS.includes(w)) g.net?.serverMsg({ t: 'mkill', w });
       if (by === this.me) {
         this.kills++;
         g.kills++;
@@ -566,6 +594,16 @@ export class Battle {
         }
       }
     } else this.log(how ? `${victim} ${how}` : `${victim} died`);
+    // the victim's death sound
+    const ds = COS_BY_ID[(id === this.me ? g.profile?.equipped.death : g.net?.looksOf(id).death) ?? '']?.value;
+    const at = id === this.me ? g.player.pos : g.remotes.get(id)?.pos;
+    if (ds && at) {
+      if (ds === 'boom') {
+        g.effects.explosion(at.clone().setY(at.y + 1), true, 0xff7a30);
+        g.audio.play('grenadeBoom', { volume: 0.6, pos: at });
+      } else g.audio.play(ds === 'robot' ? 'robotdown' : (ds as 'trombone' | 'scream'), { volume: 0.9, pos: at });
+    }
+    if (id === this.me && by && by !== id) g.net?.serverMsg({ t: 'died', by });
     if (lives <= 0) {
       this.outOrder.push(id);
       this.log(`${victim} is out`);
@@ -613,6 +651,12 @@ export class Battle {
         g.hurt(d.dmg as number, f, knock, from);
         break;
       }
+      case 'adreq':
+      case 'adrop':
+      case 'mortar':
+      case 'dshot':
+        this.calls.onNet(from, d);
+        break;
       case 'bcrack':
         if (!g.isHost) this.startCrack(Number(d.left) || CRACK_TIME);
         break;
@@ -709,6 +753,9 @@ export class Battle {
   private end(winner: string, name: string) {
     if (this.phase === 'over') return;
     this.phase = 'over';
+    // the winner dances (everyone else sees it)
+    const dance = COS_BY_ID[this.g.profile?.equipped.dance ?? '']?.value;
+    if (winner === this.me && dance) this.emote = { kind: dance, t: 10 };
     this.winnerId = winner;
     this.winnerName = name;
     const g = this.g;
@@ -980,6 +1027,9 @@ export class Battle {
     this.animals.populate(f.id, f.animals);
     this.wireAnimals();
     this.mapView = new MapView(g.world);
+    this.vehicles.reset();
+    this.calls.reset();
+    this.weather = applyWeather(g, g.net?.variant);
     // drop in from the sky somewhere on the new map
     const pick = f.respawns[Math.floor(Math.random() * f.respawns.length)] ?? f.spawns[0];
     this.spawnPos.copy(pick);
@@ -1139,6 +1189,10 @@ export class Battle {
     const total = 1 + g.remotes.size;
     return {
       field: this.field.name,
+      calls: { menu: this.calls.menu, bounty: this.calls.bountyMenu, options: this.calls.menu ? this.calls.options() : [], targets: this.calls.bountyMenu ? this.calls.targets() : [], msg: this.calls.msg, uav: Math.ceil(this.calls.uavT), drone: Math.ceil(this.calls.drone?.t ?? 0) },
+      vehicle: { owned: this.vehicles.owned(), driving: this.vehicles.driving, cooldown: Math.ceil(this.vehicles.cooldown), out: !!this.vehicles.mine, speed: Math.round(Math.abs(this.vehicles.mine?.speed ?? 0) * 3.6) },
+      myBounty: g.net?.bounties[this.me] ?? 0,
+      dancing: this.emote?.kind ?? '',
       mapIn: this.phase === 'fight' && MAP_TIME - this.mapTime <= 60 && this.crackT <= 0 ? Math.ceil(MAP_TIME - this.mapTime - CRACK_TIME) : 0,
       crack: Math.ceil(this.crackT),
       nextMap: this.rotation[(this.mapIndex + 1) % this.rotation.length].name,
@@ -1195,5 +1249,7 @@ export class Battle {
     this.spears = [];
     for (const r of this.g.remotes.values()) r.battle = false;
     if (this.g.net) this.g.net.stamp = null;
+    this.vehicles.remove();
+    this.calls.dispose();
   }
 }

@@ -16,6 +16,12 @@ type BufName =
   | 'rocket'
   | 'growl'
   | 'roar'
+  | 'trombone'
+  | 'scream'
+  | 'robotdown'
+  | 'whistle'
+  | 'thunder'
+  | 'ding'
   | 'pump'
   | 'bolt'
   | 'switch'
@@ -191,6 +197,21 @@ export class AudioEngine {
       this.make('growl', 0.9, (t) => (g1(rnd()) * 0.8 + Math.sin(TAU * 85 * t + Math.sin(TAU * 7 * t) * 3) * 0.5) * Math.sin(Math.PI * Math.min(1, t / 0.9)) * 1.4);
       const g2 = lp(0.08);
       this.make('roar', 1.4, (t) => (g2(rnd()) * 0.9 + Math.sin(TAU * (140 - t * 50) * t + Math.sin(TAU * 11 * t) * 4) * 0.6) * Math.sin(Math.PI * Math.min(1, t / 1.4)) * 1.6);
+      // coin extras: death sounds, mortar whistle, thunder, crate reveal
+      this.make('trombone', 2.2, (t) => {
+        const notes = [233, 220, 207, 185];
+        const k = Math.min(3, Math.floor(t / 0.45));
+        const f = notes[k] * (k === 3 ? 1 + Math.sin(TAU * 5 * t) * 0.02 : 1);
+        const env = (k === 3 ? Math.exp(-(t - 1.35) * 1.4) : 1) * Math.min(1, (t % 0.45) * 30);
+        let v = 0;
+        for (let h = 1; h < 6; h++) v += Math.sin(TAU * f * h * t) / h;
+        return v * env * 0.45;
+      });
+      this.make('scream', 1.3, (t) => (Math.sin(TAU * (900 - t * 420) * t + Math.sin(TAU * 7 * t) * 3) * 0.6 + rnd() * 0.15) * Math.sin(Math.PI * Math.min(1, t / 1.3)) * 0.9);
+      this.make('robotdown', 1.6, (t) => Math.sign(Math.sin(TAU * Math.max(40, 420 - t * 260) * t)) * 0.25 * Math.exp(-t * 1.2));
+      this.make('whistle', 1.6, (t) => Math.sin(TAU * (1800 - t * 900) * t) * 0.35 * Math.min(1, t * 3));
+      this.make('thunder', 3.5, (t) => g2(rnd()) * (Math.exp(-t * 1.1) + Math.exp(-Math.abs(t - 0.4) * 6) * 0.8) * 2.2);
+      this.make('ding', 1.2, (t) => (Math.sin(TAU * 1320 * t) + Math.sin(TAU * 1980 * t) / 2 + Math.sin(TAU * 2640 * t) / 3) * Math.exp(-t * 3.5) * 0.6);
     }
     shot('shotMarksman', { len: 1.5, crack: 0.005, bodyA: 0.55, bodyDecay: 22, thumpF: 120, thumpDecay: 10, thump: 1.6, tail: 2.6, tailDecay: 2.6, tailA: 0.05, mech: 0.1 });
     const metal = (freqs: number[], decay: number, noiseAmt: number) => (t: number) => {

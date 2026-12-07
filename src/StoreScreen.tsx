@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { STORE, StoreItem, Profile } from './game/store';
 import { PRIMARIES, STORE_GUNS, WEAPONS, WeaponId } from './game/weapons';
 import { swatchUrl } from './game/skins';
+import { COSMETICS, CRATE_PRICE, MASTERY_CAMOS, MASTERY_GUNS, MASTERY_LEVELS, masteryLevel, type CosSlot } from './game/extras';
 import { ATT_GUNS, ATT_GUN_NAMES, ATT_KINDS, ATT_TIERS, attId, type AttKind } from './game/attachments';
 
-type Tab = 'skin' | 'gunskin' | 'pistol' | 'gun' | 'att' | 'fav';
+type Tab = 'skin' | 'gunskin' | 'pistol' | 'gun' | 'att' | 'fav' | 'garage' | 'looks' | 'crates' | 'mastery';
 const KIND_LABEL: Record<AttKind, string> = { scope: 'SCOPE', grip: 'GRIP', silencer: 'SILENCER', mag: 'MAGAZINE' };
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -67,6 +68,30 @@ function Swatch({ item }: { item: StoreItem }) {
   );
 }
 
+/** A store card: buy it, or equip/unequip it once owned. */
+function BuyCard({ it, p, busy, act, on, preview }: { it: StoreItem; p: Profile | null; busy: string; act: (k: string, path: string, body: unknown) => void; on?: boolean; preview?: string }) {
+  const owned = !!p?.owned.includes(it.id);
+  const poor = (p?.coins ?? 0) < it.price;
+  return (
+    <div className={`sitem ${on ? 'equipped' : ''}`} data-testid={`item-${it.id}`}>
+      {preview && <div className="cos-preview" style={preview.startsWith('#') || preview === 'rainbow' ? { background: preview === 'rainbow' ? 'linear-gradient(90deg,#f33,#fd3,#3f6,#3bf,#c3f)' : preview } : undefined}>{preview.startsWith('#') || preview === 'rainbow' ? '' : preview}</div>}
+      <b>{it.name}</b>
+      <span>{it.blurb}</span>
+      {owned ? (
+        it.kind === 'cosmetic' ? (
+          on ? <em>EQUIPPED</em> : <button disabled={!!busy} onClick={() => act(it.id, '/equip', { slot: it.slot, item: it.id })}>EQUIP</button>
+        ) : (
+          <em>OWNED</em>
+        )
+      ) : (
+        <button className="primary" data-testid={`buy-${it.id}`} disabled={!!busy || poor} onClick={() => act(it.id, '/buy', { item: it.id })}>
+          {poor ? `◉ ${it.price} · NEED MORE` : `BUY · ◉ ${it.price}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** The coin store: skins, gun skins, starting pistols and your favourite gun for quick swaps. */
 export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
   const [p, setP] = useState<Profile | null>(null);
@@ -91,7 +116,22 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
     setBusy('');
   };
 
-  const items = STORE.filter((s) => s.kind === tab);
+  const items = STORE.filter((s) => s.kind === tab && !s.crate);
+  const [crate, setCrate] = useState<{ spinning: boolean; prize?: { type: string; coins?: number; id?: string; rarity: string } } | null>(null);
+  const openCrate = async () => {
+    setErr('');
+    setCrate({ spinning: true });
+    try {
+      const r = await api<{ prize: { type: string; coins?: number; id?: string; rarity: string }; profile: Profile }>('/crate', {});
+      await new Promise((ok) => setTimeout(ok, 1400));
+      setP(r.profile);
+      setCrate({ spinning: false, prize: r.prize });
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+      setCrate(null);
+    }
+  };
   return (
     <div className="screen store" data-testid="store">
       <div className="panel wide">
@@ -114,6 +154,10 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
               ['pistol', 'PISTOLS'],
               ['att', 'GUN UPGRADES'],
               ['fav', 'FAVOURITE GUN'],
+              ['garage', 'GARAGE & MAPS'],
+              ['looks', 'LOOKS'],
+              ['crates', 'MYSTERY CRATES'],
+              ['mastery', 'MASTERY'],
             ] as [Tab, string][]
           ).map(([id, label]) => (
             <button key={id} className={tab === id ? 'sel' : ''} data-testid={`store-tab-${id}`} onClick={() => setTab(id)}>
@@ -167,6 +211,85 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                         </div>
                       );
                     })}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        ) : tab === 'garage' ? (
+          <>
+            <p className="tag">Vehicles: in battles press V to call yours beside you (every 45 s), V to get in and out, W/S to drive, A/D to steer. Ram people for damage. Weather: unlocks night and storm versions of every battle map for rooms you host.</p>
+            <div className="store-grid">
+              {STORE.filter((i) => i.kind === 'vehicle' || i.kind === 'variant').map((it) => (
+                <BuyCard key={it.id} it={it} p={p} busy={busy} act={act} />
+              ))}
+            </div>
+          </>
+        ) : tab === 'looks' ? (
+          <>
+            <p className="tag">Everyone in your match sees these: bullet tracers, an icon next to your kills, an effect on whoever you kill, a sound when you die, and a dance (B, and automatically when you win).</p>
+            {(['tracer', 'icon', 'killfx', 'death', 'dance'] as CosSlot[]).map((slot) => (
+              <div key={slot} className="looks-row">
+                <div className="att-kind">{({ tracer: 'TRACERS', icon: 'KILL ICON', killfx: 'KILL EFFECT', death: 'DEATH SOUND', dance: 'DANCE' } as const)[slot]}</div>
+                <div className="store-grid">
+                  <button className={`sitem ${p && !p.equipped[slot] ? 'equipped' : ''}`} disabled={!!busy || !p?.equipped[slot]} onClick={() => act('none', '/equip', { slot, item: '' })}>
+                    <b>None</b>
+                    <span>Standard</span>
+                  </button>
+                  {COSMETICS.filter((c) => c.slot === slot).map((c) => {
+                    const it = STORE.find((x) => x.id === c.id)!;
+                    if (c.crate && !p?.owned.includes(c.id)) return null;
+                    return <BuyCard key={c.id} it={it} p={p} busy={busy} act={act} on={p?.equipped[slot] === c.id} preview={slot === 'tracer' ? c.value : slot === 'icon' ? c.value : undefined} />;
+                  })}
+                </div>
+              </div>
+            ))}
+          </>
+        ) : tab === 'crates' ? (
+          <div className="crate-area">
+            <p className="tag">◉ {CRATE_PRICE} a crate. Coins (2% chance of a 1,000-coin jackpot), skins, gun skins, attachments, cosmetics, crate-only exclusives (Aurora, Inferno and Glitch skins, the Ghost icon, the Black Hole kill effect), and a small chance of a premium gun. You never get something you already own.</p>
+            <div className={`crate-box ${crate?.spinning ? 'spin' : ''} ${crate?.prize ? `r-${crate.prize.rarity}` : ''}`} data-testid="crate-box">
+              {crate?.spinning ? '?' : crate?.prize ? (crate.prize.type === 'coins' ? `◉ ${crate.prize.coins}` : STORE.find((x) => x.id === crate.prize!.id)?.name ?? 'Item') : '▣'}
+              {crate?.prize && <small data-testid="crate-prize">{crate.prize.rarity.toUpperCase()}</small>}
+            </div>
+            <button className="primary" data-testid="open-crate" disabled={!!busy || crate?.spinning || (p?.coins ?? 0) < CRATE_PRICE} onClick={openCrate}>
+              OPEN A CRATE · ◉ {CRATE_PRICE}
+            </button>
+          </div>
+        ) : tab === 'mastery' ? (
+          <>
+            <p className="tag">Kills with a gun level it up and unlock its mastery camos: Bronze (10), Silver (25), Gold (50), Diamond (100) and Dark Matter (200, animated). Or pay to skip to the next level.</p>
+            <div className="mastery-list">
+              {MASTERY_GUNS.map((gun) => {
+                const kills = p?.equipped.mastery?.[gun] ?? 0;
+                const lvl = masteryLevel(kills);
+                const next = MASTERY_LEVELS.find((m) => kills < m.kills);
+                const prev = MASTERY_LEVELS.filter((m) => m.level <= lvl).pop()?.kills ?? 0;
+                const pct = next ? ((kills - prev) / (next.kills - prev)) * 100 : 100;
+                const on = p?.equipped.gcamo?.[gun] ?? 0;
+                return (
+                  <div key={gun} className="mastery-row" data-testid={`mastery-${gun}`}>
+                    <div className="m-name">
+                      <b>{WEAPONS[gun as WeaponId].name}</b>
+                      <small>{kills} kills{next ? ` · ${next.name} at ${next.kills}` : ' · maxed'}</small>
+                      <div className="m-bar"><i style={{ width: `${pct}%` }} /></div>
+                    </div>
+                    <div className="m-camos">
+                      {MASTERY_LEVELS.map((m) => {
+                        const c = MASTERY_CAMOS[m.level];
+                        const got = lvl >= m.level;
+                        return (
+                          <button key={m.level} title={m.name} className={`m-camo ${on === m.level ? 'sel' : ''}`} disabled={!got || !!busy} style={{ background: got ? `#${c.armor.toString(16).padStart(6, '0')}` : '#1a1d22', boxShadow: got ? `0 0 8px #${c.visor.toString(16).padStart(6, '0')}` : 'none' }} onClick={() => act(`${gun}${m.level}`, '/equip', { slot: 'gcamo', gun, tier: on === m.level ? 0 : m.level })}>
+                            {got ? m.name[0] : '🔒'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {next && (
+                      <button data-testid={`skip-${gun}`} disabled={!!busy || (p?.coins ?? 0) < next.skip} onClick={() => act(`skip${gun}`, '/mastery/skip', { gun })}>
+                        SKIP TO {next.name.toUpperCase()} · ◉ {next.skip}
+                      </button>
+                    )}
                   </div>
                 );
               })}
