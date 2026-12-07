@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Game, HudState } from './game/Game';
 import { DIFFICULTIES, DIFFICULTY_ORDER, DifficultyId } from './game/difficulty';
-import { PRIMARIES, WEAPONS, WeaponId } from './game/weapons';
+import { PRIMARIES, STORE_GUNS, WEAPONS, WeaponId } from './game/weapons';
 import { ARENAS } from './game/arenas';
 import { Quality } from './game/settings';
 import { FIELD_INFO } from './game/battle/fields';
@@ -49,15 +49,16 @@ function StatBar({ label, value }: { label: string; value: number }) {
   );
 }
 
-function Loadout({ value, onChange }: { value: WeaponId; onChange: (w: WeaponId) => void }) {
+function Loadout({ value, onChange, owned }: { value: WeaponId; onChange: (w: WeaponId) => void; owned: string[] }) {
+  const list = [...PRIMARIES, ...STORE_GUNS.filter((g) => owned.includes(`wpn-${g}`))];
   return (
     <div className="loadout">
       <div className="section-label">PRIMARY WEAPON</div>
       <div className="weapons">
-        {PRIMARIES.map((id) => {
+        {list.map((id) => {
           const w = WEAPONS[id];
           return (
-            <button key={id} className={`wcard ${value === id ? 'sel' : ''}`} data-testid={`weapon-${id}`} onClick={() => onChange(id)}>
+            <button key={id} className={`wcard ${value === id ? 'sel' : ''} ${STORE_GUNS.includes(id) ? 'premium' : ''}`} data-testid={`weapon-${id}`} onClick={() => onChange(id)}>
               <div className="wtop">
                 <b>{w.name}</b>
                 <small>
@@ -694,6 +695,7 @@ export default function App() {
             )}
             {!battleRoom && (
             <Loadout
+              owned={hud?.owned ?? []}
               value={primary}
               onChange={(w) => {
                 setPrimary(w);
@@ -830,6 +832,7 @@ export default function App() {
               Guns refilled and patched up. Next up: <b>{hud.nextArenaName}</b>: {ARENAS[hud.arena]?.objective.brief}
             </p>
             <Loadout
+              owned={hud?.owned ?? []}
               value={primary}
               onChange={(w) => {
                 setPrimary(w);

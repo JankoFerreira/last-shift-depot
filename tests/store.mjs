@@ -1,5 +1,5 @@
 // Profiles, the coin store, in-match upgrades and rockets (needs the Node server: npm run build && npm run preview).
-import { signUp } from './auth.mjs';
+import { signUp, emailFor } from './auth.mjs';
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 
@@ -148,6 +148,34 @@ try {
   check('Coins: 100 − 50 − 40 = 10', (await coins(D)) === 10);
   const r2 = await st(D, () => fetch('/api/game/equip', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slot: 'att', gun: 'rifle', kind: 'scope', tier: 4 }) }).then((r) => r.status));
   check('The server won’t fit an upgrade you haven’t bought', r2 === 400);
+
+  // ---------------------------------------------------------------- premium guns (needs the server's data folder to top up coins)
+  if (process.env.DATA_DIR) {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(`${process.env.DATA_DIR}/lastshift.db`);
+    db.prepare('UPDATE game_profiles SET coins = coins + 5000 WHERE user_id = (SELECT id FROM auth_users WHERE email = ?)').run(emailFor(NAME + 'g'));
+    db.close();
+    await st(D, () => window.__lastShift.refreshAccount());
+    await D.click('[data-testid=store-close]');
+    await D.click('[data-testid=open-store]');
+    await D.click('[data-testid=store-tab-gun]');
+    await D.waitForSelector('[data-testid=store-coins]:has-text("5010")');
+    check('Six premium guns are for sale', (await D.locator('[data-testid^=item-wpn-]').count()) === 6);
+    await D.screenshot({ path: `${SHOTS}/store-06-premium-guns.png` });
+    await D.click('[data-testid=buy-wpn-warden]');
+    await until(D, () => window.__lastShift.profile?.owned.includes('wpn-warden'), null, 10000);
+    check('Buying a premium gun costs its full price', (await coins(D)) === 4010);
+    check('…and makes it your favourite', (await st(D, () => window.__lastShift.profile.equipped.fav)) === 'warden');
+    await D.click('[data-testid=store-close]');
+    await D.click('[data-testid=mode-solo]').catch(() => {});
+    check('Owned premium guns show up in the menu', (await D.locator('[data-testid=weapon-warden]').count()) === 1 && (await D.locator('[data-testid=weapon-reaper]').count()) === 0);
+    await D.click('[data-testid=weapon-warden]');
+    await D.click('[data-testid=play]');
+    await until(D, () => window.__lastShift.state === 'playing', null, 60000);
+    check('You can play a mission with it', (await st(D, () => window.__lastShift.vm.id)) === 'warden');
+    const r3 = await st(D, () => fetch('/api/game/equip', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slot: 'fav', item: 'arc' }) }).then((r) => r.status));
+    check('You can’t make a gun you don’t own your favourite', r3 === 400);
+  }
 } catch (e) {
   check('Store test completed without exceptions', false, String(e).slice(0, 500));
 }

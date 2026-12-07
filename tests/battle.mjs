@@ -335,6 +335,7 @@ try {
   check('Whoever picks it up gets the upgrades too', bAtt === JSON.stringify({ scope: 2, grip: 2, mag: 1 }), bAtt);
 
   // ---------------------------------------------------------------- the map breaks: everyone drops into the next one
+  await st(B, () => (window.__lastShift.player.health = 100)); // so wildlife on the next map can't finish B off
   const before = {
     A: await st(A, () => { const g = window.__lastShift; return { slots: g.vm.slots.join(','), hp: Math.round(g.player.health), lives: g.battle.lives, field: g.battle.field.id }; }),
     B: await st(B, () => { const g = window.__lastShift; return { slots: g.vm.slots.join(','), hp: Math.round(g.player.health), lives: g.battle.lives }; }),

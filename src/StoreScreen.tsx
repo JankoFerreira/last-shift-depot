@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { STORE, StoreItem, Profile } from './game/store';
-import { PRIMARIES, WEAPONS, WeaponId } from './game/weapons';
+import { PRIMARIES, STORE_GUNS, WEAPONS, WeaponId } from './game/weapons';
 import { swatchUrl } from './game/skins';
 import { ATT_GUNS, ATT_GUN_NAMES, ATT_KINDS, ATT_TIERS, attId, type AttKind } from './game/attachments';
 
-type Tab = 'skin' | 'gunskin' | 'pistol' | 'att' | 'fav';
+type Tab = 'skin' | 'gunskin' | 'pistol' | 'gun' | 'att' | 'fav';
 const KIND_LABEL: Record<AttKind, string> = { scope: 'SCOPE', grip: 'GRIP', silencer: 'SILENCER', mag: 'MAGAZINE' };
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -22,6 +22,21 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
 function Swatch({ item }: { item: StoreItem }) {
+  if (item.kind === 'gun') {
+    const w = WEAPONS[item.weapon as WeaponId];
+    return (
+      <div className="sw gunstats">
+        <small>{w.model} · {w.role}</small>
+        {(['damage', 'rate', 'range', 'control'] as const).map((k) => (
+          <div key={k} className="gs">
+            <span>{({ damage: 'DMG', rate: 'RATE', range: 'RNG', control: 'CTRL' } as const)[k]}</span>
+            <div>{Array.from({ length: 10 }, (_, i) => <i key={i} className={i < w.stats[k] ? 'on' : ''} />)}</div>
+          </div>
+        ))}
+        <small>{w.damage}{w.pellets > 1 ? `×${w.pellets}` : ''} dmg · {w.magSize} rds · {w.rpm} rpm</small>
+      </div>
+    );
+  }
   if (item.kind === 'pistol') {
     const w = WEAPONS[item.weapon as WeaponId];
     return (
@@ -95,7 +110,8 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
             [
               ['skin', 'SKINS'],
               ['gunskin', 'GUN SKINS'],
-              ['pistol', 'STARTING PISTOLS'],
+              ['gun', 'PREMIUM GUNS'],
+              ['pistol', 'PISTOLS'],
               ['att', 'GUN UPGRADES'],
               ['fav', 'FAVOURITE GUN'],
             ] as [Tab, string][]
@@ -105,6 +121,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
             </button>
           ))}
         </div>
+        {tab === 'gun' && <p className="tag">Premium guns are yours for good: pick them as your primary in the menu (missions and co-op), and in battles make one your favourite and press U to swap to it (5 coins). Buying one makes it your favourite.</p>}
         {tab === 'att' ? (
           <>
             <p className="tag">Bought upgrades stay on that gun for good: every time you hold one, in missions and battles. In a match, U can still add more for 2 coins (until you drop the gun).</p>
@@ -157,9 +174,9 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
           </>
         ) : tab === 'fav' ? (
           <>
-            <p className="tag">In a co-op match, press U to swap the gun you're holding for your favourite (1 coin). U also fits the next scope, silencer, grip or magazine up for that match (2 coins each).</p>
+            <p className="tag">In a co-op match, press U to swap the gun you're holding for your favourite (1 coin, or 5 for a premium gun). U also fits the next scope, silencer, grip or magazine up for that match (2 coins each).</p>
             <div className="store-grid">
-              {PRIMARIES.map((w) => (
+              {[...PRIMARIES, ...STORE_GUNS.filter((g) => p?.owned.includes(`wpn-${g}`))].map((w) => (
                 <button key={w} className={`sitem ${p?.equipped.fav === w ? 'equipped' : ''}`} data-testid={`fav-${w}`} disabled={!!busy} onClick={() => act(w, '/equip', { slot: 'fav', item: w })}>
                   <b>{WEAPONS[w].name}</b>
                   <small>{WEAPONS[w].model}</small>
@@ -194,7 +211,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
             )}
             {items.map((it) => {
               const owned = !!p?.owned.includes(it.id);
-              const on = p?.equipped[it.kind as 'skin' | 'gunskin' | 'pistol'] === it.id;
+              const on = it.kind === 'gun' ? p?.equipped.fav === it.weapon : p?.equipped[it.kind as 'skin' | 'gunskin' | 'pistol'] === it.id;
               const poor = (p?.coins ?? 0) < it.price;
               return (
                 <div key={it.id} className={`sitem ${on ? 'equipped' : ''}`} data-testid={`item-${it.id}`}>
@@ -203,7 +220,11 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                   <span>{it.blurb}</span>
                   {owned ? (
                     on ? (
-                      <em>EQUIPPED</em>
+                      <em>{it.kind === 'gun' ? 'OWNED · FAVOURITE' : 'EQUIPPED'}</em>
+                    ) : it.kind === 'gun' ? (
+                      <button disabled={!!busy} onClick={() => act(it.id, '/equip', { slot: 'fav', item: it.weapon })}>
+                        OWNED · MAKE FAVOURITE
+                      </button>
                     ) : (
                       <button disabled={!!busy} onClick={() => act(it.id, '/equip', { slot: it.kind, item: it.id })}>
                         EQUIP

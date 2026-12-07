@@ -3,7 +3,7 @@
 import type { SkinColors } from './skins';
 import { ATT_GUNS, ATT_GUN_NAMES, ATT_TIERS, attId, type AttKind, type AttSet } from './attachments';
 
-export type StoreKind = 'skin' | 'gunskin' | 'pistol' | 'att';
+export type StoreKind = 'skin' | 'gunskin' | 'pistol' | 'att' | 'gun';
 
 export interface StoreItem {
   id: string;
@@ -47,6 +47,13 @@ export const STORE: StoreItem[] = [
   { id: 'gun-multicam', kind: 'gunskin', name: 'Multicam', price: 100, blurb: 'Five-colour blotches.', colors: { armor: 0x9a8c66, visor: 0x7fd8ff, pattern: 'multicam', palette: [0x6f6a46, 0x4f4a32, 0xb7a77e, 0x3a3226] } },
   { id: 'gun-dragon', kind: 'gunskin', name: 'Dragon Red', price: 150, blurb: 'Lava camo with glowing orange accents.', colors: { armor: 0x8a1c1c, visor: 0xff7a1a, pattern: 'camo', palette: [0x5a1010, 0x2a0a0a, 0xc23a14] } },
   { id: 'gun-gold', kind: 'gunskin', name: 'Solid Gold', price: 300, blurb: 'Every gun dipped in gold.', colors: { armor: 0xd4a531, visor: 0xfff0b0, pattern: 'metal' } },
+  // premium guns: pick them in the menu, set one as your favourite for U swaps in battles
+  { id: 'wpn-tempest', kind: 'gun', name: 'Tempest AA-24', price: 750, blurb: 'Full-auto drum shotgun: 12 shells of 9 pellets. Clears rooms.', weapon: 'tempest' },
+  { id: 'wpn-warden', kind: 'gun', name: 'Warden DMR-9', price: 1000, blurb: 'A Vanguard and a sniper in one: full-auto, 4× scope, 34 damage a round.', weapon: 'warden' },
+  { id: 'wpn-hydra', kind: 'gun', name: 'Hydra M-60X', price: 1100, blurb: 'Belt-fed LMG: 100 rounds at 750 a minute.', weapon: 'hydra' },
+  { id: 'wpn-phantom', kind: 'gun', name: 'Phantom SR-12', price: 1400, blurb: 'Semi-auto sniper: 10 rounds of 110 damage, 6× scope.', weapon: 'phantom' },
+  { id: 'wpn-reaper', kind: 'gun', name: 'Reaper .338 HX', price: 2000, blurb: 'Heavy sniper: 240 damage a shot, 10× scope, one body shot kills.', weapon: 'reaper' },
+  { id: 'wpn-arc', kind: 'gun', name: 'Arc RX-1 Railgun', price: 3500, blurb: 'Legendary railgun: 380 damage, pin-point at any range, 8× scope.', weapon: 'arc' },
   // starting pistols (your sidearm in missions, and what you spawn with in battle)
   { id: 'pistol-viper', kind: 'pistol', name: 'Viper P-9', price: 120, blurb: 'Full-auto machine pistol: 20 rounds, 900 a minute. Hold the trigger.', weapon: 'viper' },
   { id: 'pistol-needle', kind: 'pistol', name: 'Needle M-4', price: 150, blurb: '55 damage, pin-point accurate, extra headshot damage, quick reload.', weapon: 'needle' },

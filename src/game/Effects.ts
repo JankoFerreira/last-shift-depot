@@ -115,6 +115,7 @@ export class Effects {
   private decalIdx = 0;
   private tracers: { line: THREE.Line; life: number }[] = [];
   private tracerIdx = 0;
+  private beams: { mesh: THREE.Mesh; life: number }[] = [];
   private flashes: Flash[] = [];
   private tmp = new THREE.Vector3();
 
@@ -174,6 +175,19 @@ export class Effects {
     pos.needsUpdate = true;
     t.line.visible = true;
     t.life = 0.05;
+  }
+
+  /** A railgun beam: a bright line that fades out over half a second. */
+  beam(from: THREE.Vector3, to: THREE.Vector3, color = 0x3fe0ff) {
+    const len = from.distanceTo(to);
+    const geo = new THREE.CylinderGeometry(0.035, 0.035, len, 6, 1, true);
+    geo.rotateX(Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    mesh.position.copy(from).lerp(to, 0.5);
+    mesh.lookAt(to);
+    this.scene.add(mesh);
+    this.beams.push({ mesh, life: 0.5 });
+    this.flash(to, 0.8, 0.12, color);
   }
 
   impact(point: THREE.Vector3, normal: THREE.Vector3) {
@@ -238,6 +252,17 @@ export class Effects {
   }
 
   update(dt: number) {
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i];
+      b.life -= dt;
+      (b.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, b.life / 0.5) * 0.9;
+      b.mesh.scale.x = b.mesh.scale.y = 1 + (0.5 - b.life) * 3;
+      if (b.life <= 0) {
+        this.scene.remove(b.mesh);
+        b.mesh.geometry.dispose();
+        this.beams.splice(i, 1);
+      }
+    }
     this.sparks.update(dt);
     this.smoke.update(dt);
     for (const t of this.tracers) {

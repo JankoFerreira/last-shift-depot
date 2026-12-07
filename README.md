@@ -40,6 +40,7 @@ The **STORE** button (next to your coin balance) sells:
 | Skins | 15 camo patterns from 60 to 400: Desert Ops, Urban Grey, Woodland, Jungle Tiger, Digital Forest, Desert Digital, Multicam, Arctic, Snow Digital, Night Ops, Tiger Stripe, Volcanic, Reef Digital, Neon Runner (hex) and Gold Plated. Other players see your camo. |
 | Gun skins | Carbon, Desert Tan, Woodland, Digital, Arctic, Tiger, Multicam, Dragon Red, Solid Gold (50–300). Other players see the gun you're holding in your skin. |
 | Starting pistols | **Viper** 120 (full-auto machine pistol, 20 rounds), **Needle** 150 (55 damage, pin-point, extra headshot damage), **Ironclad .50** 180 (95 damage, one-shots most heads). All clearly beat the free Nightjar (28 damage). Replaces the Nightjar in your loadout and on every battle respawn. |
+| Premium guns | Tempest AA-24 auto shotgun 750, Warden DMR-9 (full-auto battle rifle with a 4× scope) 1000, Hydra M-60X 100-round LMG 1100, Phantom SR-12 semi-auto sniper 1400, Reaper .338 heavy sniper 2000, Arc RX-1 railgun 3500. Yours for good: pick them as your primary in the menu; buying one makes it your favourite for the U swap (5 coins for a premium gun). |
 | Gun upgrades | Per gun, kept for good (see below). |
 | Favourite gun | Free. The gun you get from a quick swap. |
 

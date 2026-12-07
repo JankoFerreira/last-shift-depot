@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { noiseTexture } from './textures';
 
-export type WeaponId = 'pistol' | 'viper' | 'needle' | 'magnum' | 'smg' | 'shotgun' | 'rifle' | 'marksman' | 'bazooka' | 'rpg' | 'knife' | 'spear';
+export type WeaponId = 'pistol' | 'viper' | 'needle' | 'magnum' | 'smg' | 'shotgun' | 'rifle' | 'marksman' | 'reaper' | 'phantom' | 'warden' | 'hydra' | 'tempest' | 'arc' | 'bazooka' | 'rpg' | 'knife' | 'spear';
 /** Guns that use bullets or rockets (not knife or spear). */
-export const GUNS: WeaponId[] = ['pistol', 'viper', 'needle', 'magnum', 'smg', 'shotgun', 'rifle', 'marksman', 'bazooka', 'rpg'];
+export const GUNS: WeaponId[] = ['pistol', 'viper', 'needle', 'magnum', 'smg', 'shotgun', 'rifle', 'marksman', 'reaper', 'phantom', 'warden', 'hydra', 'tempest', 'arc', 'bazooka', 'rpg'];
+/** Premium guns: bought in the store, then picked in the menu or swapped to with U. */
+export const STORE_GUNS: WeaponId[] = ['warden', 'phantom', 'reaper', 'hydra', 'tempest', 'arc'];
 /** Sidearms: one is always carried. */
 export const PISTOLS: WeaponId[] = ['pistol', 'viper', 'needle', 'magnum'];
 export const ROCKETS: WeaponId[] = ['bazooka', 'rpg'];
@@ -309,6 +311,204 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     muzzle: [0, 0.03, -0.82],
     flashScale: 1.6,
     stats: { damage: 10, rate: 1, range: 10, control: 5 },
+  },
+  warden: {
+    id: 'warden',
+    name: 'Warden',
+    model: 'DMR-9',
+    role: 'Battle rifle',
+    blurb: 'A Vanguard and a sniper in one: full-auto with a 4× scope and 34 damage a round.',
+    mode: 'auto',
+    magSize: 25,
+    rpm: 560,
+    damage: 34,
+    pellets: 1,
+    hipSpread: 0.022,
+    adsSpread: 0.0008,
+    moveSpread: 0.012,
+    bloom: 0.002,
+    range: 260,
+    reloadTime: 2.2,
+    adsFov: 26,
+    adsMoveMul: 0.7,
+    scope: true,
+    recoilPitch: 0.75,
+    recoilYaw: 0.3,
+    kickZ: 0.9,
+    kickRot: 5,
+    sound: 'shotRifle',
+    sightY: 0.092,
+    adsZ: -0.32,
+    vmScale: 0.5,
+    hip: [0.15, -0.135, -0.46],
+    muzzle: [0, 0.032, -0.72],
+    flashScale: 1.2,
+    stats: { damage: 7, rate: 6, range: 9, control: 8 },
+  },
+  phantom: {
+    id: 'phantom',
+    name: 'Phantom',
+    model: 'SR-12',
+    role: 'Semi-auto sniper',
+    blurb: 'Semi-auto sniper rifle: 10 rounds of 110 damage as fast as you can click, 6× scope.',
+    mode: 'semi',
+    magSize: 10,
+    rpm: 200,
+    damage: 110,
+    pellets: 1,
+    hipSpread: 0.04,
+    adsSpread: 0,
+    moveSpread: 0.03,
+    bloom: 0.004,
+    range: 320,
+    reloadTime: 2.3,
+    adsFov: 16,
+    adsMoveMul: 0.6,
+    scope: true,
+    recoilPitch: 2.4,
+    recoilYaw: 0.35,
+    kickZ: 1.8,
+    kickRot: 12,
+    sound: 'shotMarksman',
+    sightY: 0.09,
+    adsZ: -0.3,
+    vmScale: 0.48,
+    hip: [0.15, -0.13, -0.47],
+    muzzle: [0, 0.03, -0.86],
+    flashScale: 1.5,
+    stats: { damage: 9, rate: 3, range: 10, control: 6 },
+  },
+  reaper: {
+    id: 'reaper',
+    name: 'Reaper',
+    model: '.338 HX',
+    role: 'Heavy sniper',
+    blurb: 'Heavy bolt-action: 240 damage, 10× scope. One body shot drops most things.',
+    mode: 'bolt',
+    magSize: 5,
+    rpm: 40,
+    damage: 240,
+    pellets: 1,
+    hipSpread: 0.06,
+    adsSpread: 0,
+    moveSpread: 0.04,
+    bloom: 0,
+    range: 400,
+    reloadTime: 3.0,
+    adsFov: 10,
+    adsMoveMul: 0.5,
+    scope: true,
+    recoilPitch: 5.2,
+    recoilYaw: 0.5,
+    kickZ: 3.4,
+    kickRot: 24,
+    sound: 'shotMarksman',
+    sightY: 0.094,
+    adsZ: -0.3,
+    vmScale: 0.46,
+    hip: [0.15, -0.13, -0.48],
+    muzzle: [0, 0.03, -0.98],
+    flashScale: 2,
+    stats: { damage: 10, rate: 1, range: 10, control: 4 },
+  },
+  hydra: {
+    id: 'hydra',
+    name: 'Hydra',
+    model: 'M-60X',
+    role: 'Light machine gun',
+    blurb: 'Belt-fed LMG: 100 rounds at 750 a minute. Slow to reload.',
+    mode: 'auto',
+    magSize: 100,
+    rpm: 750,
+    damage: 26,
+    pellets: 1,
+    hipSpread: 0.03,
+    adsSpread: 0.006,
+    moveSpread: 0.02,
+    bloom: 0.003,
+    range: 170,
+    reloadTime: 4.4,
+    adsFov: 48,
+    adsMoveMul: 0.6,
+    scope: false,
+    recoilPitch: 0.55,
+    recoilYaw: 0.4,
+    kickZ: 0.9,
+    kickRot: 5,
+    sound: 'shotRifle',
+    sightY: 0.1,
+    adsZ: -0.34,
+    vmScale: 0.52,
+    hip: [0.15, -0.14, -0.46],
+    muzzle: [0, 0.03, -0.72],
+    flashScale: 1.2,
+    stats: { damage: 6, rate: 8, range: 7, control: 5 },
+  },
+  tempest: {
+    id: 'tempest',
+    name: 'Tempest',
+    model: 'AA-24',
+    role: 'Auto shotgun',
+    blurb: 'Full-auto drum shotgun: 12 shells, 9 pellets each, as fast as you hold the trigger.',
+    mode: 'auto',
+    magSize: 12,
+    rpm: 300,
+    damage: 16,
+    pellets: 9,
+    hipSpread: 0.07,
+    adsSpread: 0.05,
+    moveSpread: 0.03,
+    bloom: 0.01,
+    range: 40,
+    reloadTime: 2.8,
+    adsFov: 58,
+    adsMoveMul: 0.75,
+    scope: false,
+    recoilPitch: 1.9,
+    recoilYaw: 0.6,
+    kickZ: 2.2,
+    kickRot: 12,
+    sound: 'shotShotgun',
+    sightY: 0.085,
+    adsZ: -0.34,
+    vmScale: 0.52,
+    hip: [0.15, -0.14, -0.46],
+    muzzle: [0, 0.03, -0.62],
+    flashScale: 1.6,
+    stats: { damage: 9, rate: 5, range: 2, control: 4 },
+  },
+  arc: {
+    id: 'arc',
+    name: 'Arc',
+    model: 'RX-1 Railgun',
+    role: 'Railgun',
+    blurb: 'Legendary railgun: 380 damage, pin-point at any range, 3 charges, 8× scope.',
+    mode: 'bolt',
+    magSize: 3,
+    rpm: 30,
+    damage: 380,
+    pellets: 1,
+    hipSpread: 0.03,
+    adsSpread: 0,
+    moveSpread: 0.02,
+    bloom: 0,
+    range: 500,
+    reloadTime: 3.2,
+    adsFov: 12,
+    adsMoveMul: 0.55,
+    scope: true,
+    recoilPitch: 4.2,
+    recoilYaw: 0.3,
+    kickZ: 2.8,
+    kickRot: 18,
+    sound: 'shotMarksman',
+    sightY: 0.096,
+    adsZ: -0.3,
+    vmScale: 0.47,
+    hip: [0.15, -0.13, -0.47],
+    muzzle: [0, 0.03, -0.84],
+    flashScale: 2.2,
+    stats: { damage: 10, rate: 1, range: 10, control: 7 },
   },
   bazooka: {
     id: 'bazooka',
@@ -915,6 +1115,216 @@ export function buildRocketProp(): THREE.Group {
   return g;
 }
 
+/** A long scope tube with bells, lens and turrets (shared by the store snipers). */
+function scopeOn(m: ReturnType<typeof mats>, g: THREE.Group, y: number, z: number, len: number, r: number, lensColor = 0x2a8fff) {
+  C(r, len, m.dark, 0, y, z, g, 20);
+  C(r * 1.4, 0.07, m.dark, 0, y, z - len / 2 - 0.02, g, 20, r);
+  C(r * 1.2, 0.05, m.dark, 0, y, z + len / 2 + 0.01, g, 20);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(r * 1.35, 24), new THREE.MeshStandardMaterial({ color: 0x0a1a2a, emissive: lensColor, emissiveIntensity: 0.6, metalness: 0.9, roughness: 0.05 }));
+  lens.position.set(0, y, z - len / 2 - 0.056);
+  lens.rotation.y = Math.PI;
+  g.add(lens);
+  C(r * 0.5, 0.03, m.steel, 0, y + r + 0.01, z, g, 12).rotation.set(0, 0, 0);
+  const wt = C(r * 0.5, 0.03, m.steel, r + 0.01, y, z, g, 12);
+  wt.rotation.set(0, 0, Math.PI / 2);
+  B(0.012, y - 0.05, 0.012, m.dark, 0, (y + 0.05) / 2, z - len * 0.3, g);
+  B(0.012, y - 0.05, 0.012, m.dark, 0, (y + 0.05) / 2, z + len * 0.3, g);
+}
+
+export function buildWarden(): WeaponModel {
+  const m = mats(0xffb21a, 0x2a2c30, 0x3c4048);
+  const tan = new THREE.MeshStandardMaterial({ color: 0x6e6450, roughness: 0.6, metalness: 0.1 });
+  const g = new THREE.Group();
+  B(0.046, 0.052, 0.28, m.dark, 0, 0.03, -0.05, g);
+  B(0.042, 0.046, 0.2, tan, 0, -0.012, -0.02, g);
+  B(0.046, 0.01, 0.44, m.dark, 0, 0.06, -0.16, g);
+  const hg = C(0.032, 0.34, tan, 0, 0.03, -0.36, g, 8);
+  hg.rotation.y = Math.PI / 8;
+  for (let i = 0; i < 5; i++) B(0.068, 0.008, 0.022, m.dark, 0, 0.03, -0.24 - i * 0.055, g);
+  C(0.011, 0.16, m.dark, 0, 0.032, -0.6, g, 12);
+  B(0.03, 0.03, 0.07, m.dark, 0, 0.032, -0.69, g);
+  B(0.047, 0.003, 0.22, m.accent, 0, 0.006, -0.05, g);
+  scopeOn(m, g, 0.092, -0.06, 0.2, 0.018, 0xffb21a);
+  const action = new THREE.Group();
+  g.add(action);
+  B(0.004, 0.016, 0.04, m.bright, 0.024, 0.032, -0.03, action);
+  const mag = new THREE.Group();
+  mag.position.set(0, -0.03, -0.07);
+  g.add(mag);
+  B(0.028, 0.1, 0.055, m.polymer, 0, -0.05, 0, mag, 0.08);
+  B(0.03, 0.012, 0.055, m.accent, 0, -0.1, -0.005, mag, 0.08);
+  const grip = rightHand(m, g, -0.03, 0.06, 0.3);
+  B(0.03, 0.09, 0.04, m.polymer, 0, -0.045, 0, grip);
+  B(0.04, 0.075, 0.2, tan, 0, 0.01, 0.2, g);
+  B(0.03, 0.02, 0.1, m.polymer, 0, 0.05, 0.2, g);
+  B(0.042, 0.085, 0.016, m.polymer, 0, 0.006, 0.3, g);
+  leftHand(m, g, 0.005, -0.36);
+  return { group: g, action, mag, flashAnchor: flash(g, WEAPONS.warden.muzzle) };
+}
+
+export function buildPhantom(): WeaponModel {
+  const m = mats(0x6ad1ff, 0x1e2024, 0x2a2e33);
+  const g = new THREE.Group();
+  B(0.05, 0.06, 0.32, m.dark, 0, 0.02, -0.04, g);
+  B(0.05, 0.05, 0.46, m.polymer, 0, -0.005, -0.32, g);
+  for (let i = 0; i < 6; i++) B(0.052, 0.012, 0.03, m.dark, 0, 0.0, -0.18 - i * 0.06, g);
+  C(0.012, 0.3, m.dark, 0, 0.03, -0.68, g, 14);
+  C(0.024, 0.1, m.dark, 0, 0.03, -0.83, g, 16);
+  B(0.051, 0.003, 0.26, m.accent, 0, 0.051, -0.04, g);
+  scopeOn(m, g, 0.09, -0.05, 0.3, 0.021);
+  const action = new THREE.Group();
+  g.add(action);
+  B(0.004, 0.018, 0.05, m.bright, 0.027, 0.025, -0.02, action);
+  const mag = new THREE.Group();
+  mag.position.set(0, -0.025, -0.05);
+  g.add(mag);
+  B(0.032, 0.08, 0.07, m.polymer, 0, -0.04, 0, mag);
+  const grip = rightHand(m, g, -0.02, 0.1, 0.3);
+  B(0.03, 0.09, 0.042, m.polymer, 0, -0.045, 0, grip);
+  // skeleton stock
+  B(0.012, 0.012, 0.26, m.dark, 0, 0.03, 0.26, g);
+  B(0.012, 0.012, 0.24, m.dark, 0, -0.03, 0.27, g);
+  B(0.042, 0.1, 0.02, m.polymer, 0, 0.0, 0.4, g);
+  B(0.006, 0.006, 0.18, m.steel, -0.012, -0.035, -0.5, g);
+  B(0.006, 0.006, 0.18, m.steel, 0.012, -0.035, -0.5, g);
+  leftHand(m, g, -0.02, -0.34);
+  return { group: g, action, mag, flashAnchor: flash(g, WEAPONS.phantom.muzzle) };
+}
+
+export function buildReaper(): WeaponModel {
+  const m = mats(0xff4050, 0x2e3324, 0x2a2d30);
+  const olive = new THREE.MeshStandardMaterial({ color: 0x3d4430, roughness: 0.65, metalness: 0.1 });
+  const g = new THREE.Group();
+  B(0.054, 0.066, 0.34, m.dark, 0, 0.02, -0.04, g);
+  C(0.015, 0.68, m.dark, 0, 0.03, -0.54, g, 16);
+  for (let i = 0; i < 8; i++) B(0.03, 0.003, 0.05, m.polymer, 0, 0.044, -0.34 - i * 0.07, g);
+  B(0.05, 0.034, 0.08, m.dark, 0, 0.03, -0.92, g); // muzzle brake
+  for (let i = 0; i < 3; i++) B(0.052, 0.006, 0.012, m.polymer, 0, 0.03, -0.9 - i * 0.022, g);
+  B(0.05, 0.044, 0.46, olive, 0, -0.008, -0.3, g);
+  B(0.055, 0.003, 0.28, m.accent, 0, 0.054, -0.04, g);
+  scopeOn(m, g, 0.094, -0.04, 0.34, 0.024, 0xff4050);
+  const action = new THREE.Group();
+  action.position.set(0.03, 0.03, 0.07);
+  g.add(action);
+  B(0.045, 0.009, 0.009, m.steel, 0.022, 0, 0, action);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), m.steel);
+  knob.position.set(0.048, -0.005, 0);
+  action.add(knob);
+  const mag = new THREE.Group();
+  mag.position.set(0, -0.025, -0.03);
+  g.add(mag);
+  B(0.034, 0.06, 0.08, m.polymer, 0, -0.03, 0, mag);
+  const grip = rightHand(m, g, -0.02, 0.1, 0.3);
+  B(0.032, 0.09, 0.044, olive, 0, -0.045, 0, grip);
+  B(0.046, 0.08, 0.3, olive, 0, 0.0, 0.28, g);
+  B(0.034, 0.024, 0.14, m.polymer, 0, 0.05, 0.25, g);
+  B(0.048, 0.1, 0.02, m.polymer, 0, -0.004, 0.44, g);
+  B(0.007, 0.007, 0.2, m.steel, -0.013, -0.035, -0.55, g);
+  B(0.007, 0.007, 0.2, m.steel, 0.013, -0.035, -0.55, g);
+  leftHand(m, g, -0.02, -0.32);
+  return { group: g, action, mag, flashAnchor: flash(g, WEAPONS.reaper.muzzle), extra: action };
+}
+
+export function buildHydra(): WeaponModel {
+  const m = mats(0x9cff5a, 0x34382c, 0x3a3e44);
+  const g = new THREE.Group();
+  B(0.06, 0.07, 0.34, m.dark, 0, 0.03, -0.06, g);
+  B(0.064, 0.02, 0.2, m.polymer, 0, 0.075, -0.04, g); // feed cover
+  const sh = C(0.03, 0.3, m.dark, 0, 0.03, -0.38, g, 10); // heat shield
+  sh.rotation.y = Math.PI / 10;
+  for (let i = 0; i < 6; i++) C(0.032, 0.012, m.polymer, 0, 0.03, -0.26 - i * 0.045, g, 10);
+  C(0.012, 0.16, m.dark, 0, 0.03, -0.6, g, 12);
+  B(0.03, 0.03, 0.05, m.dark, 0, 0.03, -0.69, g);
+  B(0.065, 0.003, 0.2, m.accent, 0, 0.0, -0.06, g);
+  // holo sight
+  B(0.034, 0.014, 0.06, m.dark, 0, 0.09, -0.06, g);
+  B(0.003, 0.03, 0.04, m.polymer, -0.02, 0.11, -0.06, g);
+  B(0.003, 0.03, 0.04, m.polymer, 0.02, 0.11, -0.06, g);
+  const action = new THREE.Group();
+  g.add(action);
+  B(0.012, 0.012, 0.03, m.steel, 0.034, 0.03, 0.02, action);
+  // ammo box + belt
+  const mag = new THREE.Group();
+  mag.position.set(-0.01, -0.03, -0.08);
+  g.add(mag);
+  B(0.07, 0.1, 0.1, m.polymer, -0.02, -0.05, 0, mag);
+  B(0.072, 0.012, 0.1, m.accent, -0.02, -0.09, 0, mag);
+  for (let i = 0; i < 5; i++) B(0.01, 0.014, 0.008, m.bright, 0.02, 0.005 - i * 0.01, 0.0, mag);
+  const grip = rightHand(m, g, -0.03, 0.08, 0.3);
+  B(0.032, 0.09, 0.042, m.polymer, 0, -0.045, 0, grip);
+  B(0.05, 0.085, 0.22, m.polymer, 0, 0.01, 0.24, g);
+  B(0.052, 0.095, 0.02, m.dark, 0, 0.006, 0.35, g);
+  B(0.007, 0.007, 0.2, m.steel, -0.014, -0.02, -0.46, g); // bipod
+  B(0.007, 0.007, 0.2, m.steel, 0.014, -0.02, -0.46, g);
+  leftHand(m, g, 0.0, -0.36);
+  return { group: g, action, mag, flashAnchor: flash(g, WEAPONS.hydra.muzzle) };
+}
+
+export function buildTempest(): WeaponModel {
+  const m = mats(0xff7a1a, 0x232528, 0x3a3e44);
+  const g = new THREE.Group();
+  B(0.056, 0.07, 0.3, m.dark, 0, 0.02, -0.06, g);
+  B(0.05, 0.05, 0.24, m.polymer, 0, -0.01, -0.3, g);
+  C(0.018, 0.34, m.dark, 0, 0.035, -0.4, g, 14);
+  C(0.024, 0.06, m.dark, 0, 0.035, -0.59, g, 14);
+  B(0.057, 0.003, 0.2, m.accent, 0, 0.056, -0.06, g);
+  B(0.012, 0.016, 0.02, m.bright, 0, 0.065, -0.5, g); // bead sight
+  B(0.03, 0.02, 0.03, m.dark, 0, 0.065, 0.02, g); // rear sight
+  const action = new THREE.Group();
+  g.add(action);
+  B(0.004, 0.02, 0.05, m.bright, 0.03, 0.025, -0.04, action);
+  // drum
+  const mag = new THREE.Group();
+  mag.position.set(0, -0.05, -0.12);
+  g.add(mag);
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 18), m.polymer);
+  drum.rotation.z = Math.PI / 2;
+  drum.position.y = -0.04;
+  mag.add(drum);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.054, 14), m.accent);
+  cap.rotation.z = Math.PI / 2;
+  cap.position.y = -0.04;
+  mag.add(cap);
+  const grip = rightHand(m, g, -0.03, 0.07, 0.3);
+  B(0.032, 0.09, 0.042, m.polymer, 0, -0.045, 0, grip);
+  B(0.046, 0.08, 0.2, m.polymer, 0, 0.0, 0.22, g);
+  B(0.05, 0.09, 0.02, m.dark, 0, -0.004, 0.32, g);
+  leftHand(m, g, -0.01, -0.32);
+  return { group: g, action, mag, flashAnchor: flash(g, WEAPONS.tempest.muzzle) };
+}
+
+export function buildArc(): WeaponModel {
+  const m = mats(0x3fe0ff, 0x16181c, 0x2a2e36);
+  const coil = new THREE.MeshStandardMaterial({ color: 0x0a1a22, emissive: 0x3fe0ff, emissiveIntensity: 2.6, roughness: 0.3 });
+  const g = new THREE.Group();
+  B(0.056, 0.07, 0.34, m.dark, 0, 0.02, -0.04, g);
+  // twin rails with glowing coils between them
+  B(0.012, 0.03, 0.6, m.bright, -0.022, 0.03, -0.5, g);
+  B(0.012, 0.03, 0.6, m.bright, 0.022, 0.03, -0.5, g);
+  for (let i = 0; i < 8; i++) {
+    const c = C(0.017, 0.022, coil, 0, 0.03, -0.26 - i * 0.07, g, 14);
+    c.userData.coil = i;
+  }
+  B(0.07, 0.05, 0.05, m.dark, 0, 0.03, -0.82, g);
+  B(0.058, 0.004, 0.3, coil, 0, 0.057, -0.04, g);
+  scopeOn(m, g, 0.096, -0.05, 0.28, 0.022, 0x3fe0ff);
+  const action = new THREE.Group();
+  action.position.set(0.032, 0.03, 0.06);
+  g.add(action);
+  B(0.04, 0.012, 0.012, m.bright, 0.02, 0, 0, action);
+  const mag = new THREE.Group();
+  mag.position.set(0, -0.03, -0.04);
+  g.add(mag);
+  B(0.04, 0.07, 0.07, m.polymer, 0, -0.035, 0, mag);
+  B(0.042, 0.016, 0.03, coil, 0, -0.04, 0, mag);
+  const grip = rightHand(m, g, -0.02, 0.1, 0.3);
+  B(0.032, 0.09, 0.044, m.polymer, 0, -0.045, 0, grip);
+  B(0.046, 0.08, 0.28, m.polymer, 0, 0.0, 0.27, g);
+  B(0.05, 0.1, 0.02, m.dark, 0, -0.004, 0.42, g);
+  leftHand(m, g, -0.02, -0.34);
+  return { group: g, action, mag, flashAnchor: flash(g, WEAPONS.arc.muzzle), extra: action };
+}
+
 export const MODEL_BUILDERS: Record<WeaponId, () => WeaponModel> = {
   viper: buildViper,
   needle: buildNeedle,
@@ -928,4 +1338,10 @@ export const MODEL_BUILDERS: Record<WeaponId, () => WeaponModel> = {
   shotgun: buildShotgun,
   rifle: buildRifle,
   marksman: buildMarksman,
+  warden: buildWarden,
+  phantom: buildPhantom,
+  reaper: buildReaper,
+  hydra: buildHydra,
+  tempest: buildTempest,
+  arc: buildArc,
 };

@@ -34,6 +34,8 @@ const BONUS = {
 const BONUS_CAP = 100;
 const POT_MULTIPLIER = 2;
 const TREASURES = 3;
+const PREMIUM = ['warden', 'phantom', 'reaper', 'hydra', 'tempest', 'arc'];
+const PREMIUM_SWAP = 5;
 const UPGRADE_PRICES = { swap: 1, scope: 2, silencer: 2, grip: 2, mag: 2 };
 const MAX_UPGRADES = 40;
 
@@ -287,7 +289,9 @@ wss.on('connection', (ws, req) => {
       const reply = (ok, error) => send(ws, { t: 'bought', rid: m.rid, ok, error, item: m.item });
       if (typeof m.item === 'string' && m.item.startsWith('up:')) {
         // in-match gun upgrade, missions or battles
-        const price = UPGRADE_PRICES[m.item.slice(3)];
+        let price = UPGRADE_PRICES[m.item.slice(3)];
+        // swapping to a premium store gun costs more
+        if (m.item === 'up:swap' && PREMIUM.includes(game.profile(client.account)?.equipped.fav)) price = PREMIUM_SWAP;
         if (!price || !room.started) return reply(false, 'Upgrades work during a match');
         if (client.upgrades >= MAX_UPGRADES) return reply(false, 'That’s enough upgrades for one match');
         if (!addCoins(client.account, -price, m.item)) return reply(false, 'Not enough coins');

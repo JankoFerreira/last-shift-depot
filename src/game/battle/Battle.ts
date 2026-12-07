@@ -1007,6 +1007,7 @@ export class Battle {
     this.dropAge += 1 / 60;
     if ((g.player.grounded && this.dropAge > 0.4) || g.dead) {
       this.dropping = false;
+      g.invulnT = Math.max(g.invulnT, 3); // a moment to get your bearings
       g.popupText(this.field.name.toUpperCase());
     }
   }

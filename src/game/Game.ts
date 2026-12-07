@@ -16,7 +16,7 @@ import { Input } from './Input';
 import { rayBox, Collider } from './physics';
 import { ARENAS } from './arenas';
 import { DIFFICULTIES, Difficulty, DifficultyId } from './difficulty';
-import { WeaponId, PRIMARIES, WEAPONS } from './weapons';
+import { WeaponId, PRIMARIES, STORE_GUNS, WEAPONS } from './weapons';
 import { Objectives, ObjPlayer, ObjState } from './Objectives';
 import { Net, NetMsg } from './Net';
 import { RemotePlayer, PState } from './RemotePlayers';
@@ -108,6 +108,8 @@ export interface HudState {
   quality: Quality;
   battle: BattleHud | null;
   account: { name: string; coins: number; wins: number } | null;
+  /** store items this profile owns */
+  owned: string[];
   roomMode: 'mission' | 'battle';
   roomField: string;
   roomPlayers: { id: string; name: string; coins: number; stake: number; host: boolean; you: boolean }[];
@@ -133,7 +135,7 @@ export interface HudDom {
 
 const MAX_GRENADES = 4;
 /** Player-vs-player damage tuning so no gun is a guaranteed one-shot at range. */
-const PVP_SCALE: Partial<Record<WeaponId, number>> = { shotgun: 0.5, smg: 0.85, marksman: 0.9 };
+const PVP_SCALE: Partial<Record<WeaponId, number>> = { shotgun: 0.5, smg: 0.85, marksman: 0.9, warden: 0.9, phantom: 0.85, reaper: 0.75, hydra: 0.85, tempest: 0.45, arc: 0.8 };
 const RESPAWN_TIME = 10;
 const SENS_KEY = 'lastShift.sensitivity';
 const PREFS_KEY = 'lastShift.prefs';
@@ -274,7 +276,7 @@ export class Game {
     try {
       const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
       if (prefs.diff && DIFFICULTIES[prefs.diff as DifficultyId]) this.diff = DIFFICULTIES[prefs.diff as DifficultyId];
-      if (prefs.primary && PRIMARIES.includes(prefs.primary)) this.primary = prefs.primary;
+      if (prefs.primary && (PRIMARIES.includes(prefs.primary) || STORE_GUNS.includes(prefs.primary))) this.primary = prefs.primary;
       if (typeof prefs.fullscreen === 'boolean') this.fullscreenPref = prefs.fullscreen;
       if (prefs.quality && QUALITY[prefs.quality as Quality]) settings.quality = prefs.quality;
       if (typeof prefs.name === 'string' && prefs.name) this.playerName = prefs.name.slice(0, 16);
@@ -379,6 +381,12 @@ export class Game {
     this.best = this.readBest(id);
     this.savePrefs();
     this.emit(true);
+  }
+  /** The menu pick, unless it's a store gun this profile doesn't own. */
+  usablePrimary(): WeaponId {
+    const p = this.primary;
+    if (STORE_GUNS.includes(p) && !this.profile?.owned.includes(`wpn-${p}`)) return 'rifle';
+    return p;
   }
   setPrimary(id: WeaponId) {
     this.primary = id;
@@ -556,7 +564,8 @@ export class Game {
         const r = this.remotes.get(from);
         if (!r || this.state === 'menu') break;
         const m = r.muzzle();
-        this.effects.tracer(m, fromV3(d.e as V3));
+        if (d.w === 'arc') this.effects.beam(m, fromV3(d.e as V3));
+        else this.effects.tracer(m, fromV3(d.e as V3));
         this.effects.sparksAt(m, 0xffc070, 2);
         const w = WEAPONS[(d.w as WeaponId) || 'rifle'];
         this.audio.play(w.sound, { pos: m, volume: 0.6, reverb: 0.4, detune: 0.04 });
@@ -813,7 +822,7 @@ export class Game {
     this.audio.setMuffled(false);
     this.loadArena(arena);
     this.vm.clearMods();
-    this.vm.setLoadout(this.primary);
+    this.vm.setLoadout(this.usablePrimary());
     this.score = this.shots = this.hits = this.kills = this.headshots = 0;
     this.teamKills.clear();
     this.comboBy.clear();
@@ -889,7 +898,7 @@ export class Game {
     this.savePrefs();
     this.loadArena(next);
     this.vm.clearMods();
-    this.vm.setLoadout(this.primary);
+    this.vm.setLoadout(this.usablePrimary());
     this.grenades = Math.max(this.grenades, 2);
     this.audio.resume();
     this.audio.setMuffled(false);
@@ -1346,7 +1355,8 @@ export class Game {
       }
       const end = origin.clone().addScaledVector(dir, Math.min(endDist, def.range));
       if (!firstEnd) firstEnd = end;
-      if (pI < 3) this.effects.tracer(muzzle, end);
+      if (def.id === 'arc') this.effects.beam(muzzle, end);
+      else if (pI < 3) this.effects.tracer(muzzle, end);
     }
     if (firstEnd && this.coop) this.net!.all({ t: 'shot', e: v3(firstEnd), w: def.id, q: quiet ? 1 : 0 });
     for (const [id, dmg] of pvp) this.net!.to(id, { t: 'bhit', dmg: +dmg.toFixed(1), head: anyHead, w: def.id, f: v3(origin) });
@@ -1438,7 +1448,8 @@ export class Game {
     const rocket = vm.def.mode === 'rocket';
     const primary = vm.slots.find((s) => !['pistol', 'viper', 'needle', 'magnum', 'knife', 'spear'].includes(s));
     const coins = this.net?.account?.coins ?? 0;
-    const opt = (id: UpgradeId, key: string, label: string, why: string) => ({ id, key, label, price: UPGRADES[id].price, why: why || (coins < UPGRADES[id].price ? 'Not enough coins' : '') });
+    const priceOf = (id: UpgradeId) => (id === 'swap' && STORE_GUNS.includes(fav) ? 5 : UPGRADES[id].price);
+    const opt = (id: UpgradeId, key: string, label: string, why: string) => ({ id, key, label, price: priceOf(id), why: why || (coins < priceOf(id) ? 'Not enough coins' : '') });
     return [
       opt('swap', '1', `Swap to ${WEAPONS[fav].name}`, !primary ? 'Pick up a gun first' : primary === fav ? 'Already your favourite' : ''),
       ...(['scope', 'silencer', 'grip', 'mag'] as const).map((k, i) => {
@@ -2292,6 +2303,7 @@ export class Game {
       quality: settings.quality,
       battle: this.battle ? this.battle.hud() : null,
       account: net?.account ?? null,
+      owned: this.profile?.owned ?? [],
       roomMode: net?.mode ?? 'mission',
       roomField: net?.field ?? 'ember',
       roomPlayers: net?.inRoom ? net.players.map((p) => ({ id: p.id, name: p.name, coins: p.coins ?? 0, stake: p.stake ?? 0, host: p.id === net.hostId, you: p.id === net.id })) : [],
@@ -2339,7 +2351,7 @@ export class Game {
   debugGoToArena(i: number) {
     this.loadArena(i);
     this.vm.clearMods();
-    this.vm.setLoadout(this.primary);
+    this.vm.setLoadout(this.usablePrimary());
     this.enterArena();
     this.emit(true);
   }

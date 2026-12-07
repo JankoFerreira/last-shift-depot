@@ -118,7 +118,7 @@ export function createApp(dataDir: string) {
     DB.prepare('UPDATE game_profiles SET owned = ? WHERE user_id = ?').bind(JSON.stringify([...me.owned, def.id]), me.id).runSync();
     // wear it straight away (attachments go on their gun)
     const eq: Record<string, unknown> =
-      def.kind === 'att' ? { ...me.equipped, att: { ...me.equipped.att, [def.weapon!]: { ...(me.equipped.att[def.weapon!] ?? {}), [def.att!]: def.tier } } } : { ...me.equipped, [def.kind]: def.id };
+      def.kind === 'gun' ? { ...me.equipped, fav: def.weapon! } : def.kind === 'att' ? { ...me.equipped, att: { ...me.equipped.att, [def.weapon!]: { ...(me.equipped.att[def.weapon!] ?? {}), [def.att!]: def.tier } } } : { ...me.equipped, [def.kind]: def.id };
     DB.prepare('UPDATE game_profiles SET equipped = ? WHERE user_id = ?').bind(JSON.stringify(eq), me.id).runSync();
     return c.json(profile(me.id));
   });
@@ -139,7 +139,7 @@ export function createApp(dataDir: string) {
       return c.json(profile(me.id));
     }
     if (slot === 'fav') {
-      if (!item || !PRIMARY_IDS.includes(item)) return c.json({ error: 'Pick one of the primary guns' }, 400);
+      if (!item || !(PRIMARY_IDS.includes(item) || me.owned.includes(`wpn-${item}`))) return c.json({ error: 'Pick a gun you have' }, 400);
       eq.fav = item;
     } else if (slot === 'skin' || slot === 'gunskin' || slot === 'pistol') {
       if (item && (!me.owned.includes(item) || STORE_BY_ID[item]?.kind !== slot)) return c.json({ error: 'You don’t own that' }, 400);
