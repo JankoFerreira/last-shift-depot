@@ -9,6 +9,7 @@ import { sha256 } from './auth/kit/crypto';
 import { D1Shim } from './auth/d1';
 import { STORE_BY_ID, STARTING_COINS, type Profile } from '../src/game/store';
 import { ATT_GUNS, ATT_TIERS, attId, type AttKind } from '../src/game/attachments';
+import { MAX_KILL_DIST, STAT_CAPS, emptyCareer, kd, pct, type Career, type StatMsg } from '../src/game/stats';
 import { COS_BY_ID, CRATE_PRICE, MASTERY_GUNS, MASTERY_LEVELS, masteryLevel } from '../src/game/extras';
 import { STORE } from '../src/game/store';
 // bundled as text by esbuild (see the build:server script)
@@ -28,6 +29,10 @@ export function createApp(dataDir: string) {
       owned      TEXT NOT NULL DEFAULT '[]',
       equipped   TEXT NOT NULL DEFAULT '{}',
       created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS game_stats (
+      user_id TEXT PRIMARY KEY,
+      data    TEXT NOT NULL DEFAULT '{}'
     );
     CREATE TABLE IF NOT EXISTS game_ledger (
       id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -154,6 +159,128 @@ export function createApp(dataDir: string) {
   };
   for (const r of undoMasterySkips()) console.log(`[mastery] undid ${r.skips} skip(s) on ${r.gun} for ${r.user}: kills ${r.before} → ${r.after}, refunded ${r.refund} coins`);
 
+  // ---------------------------------------------------------------- stats
+  const careerOf = (userId: string): Career => {
+    const r = DB.db.prepare('SELECT data FROM game_stats WHERE user_id = ?').get(userId) as { data: string } | undefined;
+    return { ...emptyCareer(), ...(r ? JSON.parse(r.data) : {}) };
+  };
+  const saveCareer = (userId: string, c: Career) => {
+    DB.db.prepare('INSERT INTO game_stats (user_id, data) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data').run(userId, JSON.stringify(c));
+  };
+  const num = (v: unknown, cap: number) => Math.max(0, Math.min(cap, Math.floor(Number(v) || 0)));
+  const WEAPON_ID = /^[a-z0-9-]{1,20}$/;
+  /** A match started (battle or co-op mission). */
+  const addMatch = (userId: string, mode: 'battle' | 'mission') => {
+    const c = careerOf(userId);
+    if (mode === 'battle') c.battles++;
+    else c.missions++;
+    saveCareer(userId, c);
+  };
+  /** A batch of shots, hits and mission kills from the game (clamped). Returns what was counted. */
+  const addStatBatch = (userId: string, raw: Partial<StatMsg>) => {
+    const c = careerOf(userId);
+    const s = num(raw.s, STAT_CAPS.s);
+    const h = Math.min(s, num(raw.h, STAT_CAPS.h));
+    const hd = Math.min(h, num(raw.hd, STAT_CAPS.hd));
+    const m = { s, h, hd, dmg: num(raw.dmg, STAT_CAPS.dmg), rk: num(raw.rk, STAT_CAPS.rk), dk: num(raw.dk, STAT_CAPS.dk), ak: num(raw.ak, STAT_CAPS.ak) };
+    c.shots += m.s;
+    c.hits += m.h;
+    c.heads += m.hd;
+    c.dmg += m.dmg;
+    c.robots += m.rk;
+    c.drones += m.dk;
+    c.animals += m.ak;
+    c.streak = Math.max(c.streak, num(raw.streak, STAT_CAPS.streak));
+    let left = { s, h, hd };
+    for (const [w, v] of Object.entries(raw.w && typeof raw.w === 'object' ? raw.w : {}).slice(0, 12)) {
+      if (!WEAPON_ID.test(w) || !v) continue;
+      const ws = Math.min(left.s, num(v.s, STAT_CAPS.s));
+      const wh = Math.min(ws, left.h, num(v.h, STAT_CAPS.h));
+      const whd = Math.min(wh, left.hd, num(v.hd, STAT_CAPS.hd));
+      left = { s: left.s - ws, h: left.h - wh, hd: left.hd - whd };
+      const e = (c.weapons[w] ||= { k: 0, s: 0, h: 0, hd: 0 });
+      e.s += ws;
+      e.h += wh;
+      e.hd += whd;
+    }
+    saveCareer(userId, c);
+    return m;
+  };
+  /** A battle death. killer is '' for animals, lava and your own traps. */
+  const addDeath = (victim: string, killer: string, weapon: string, head: boolean, dist: number) => {
+    const v = careerOf(victim);
+    v.deaths++;
+    if (killer && killer !== victim) {
+      v.killers[killer] = (v.killers[killer] ?? 0) + 1;
+      const k = careerOf(killer);
+      k.kills++;
+      if (head) k.hsKills++;
+      k.victims[victim] = (k.victims[victim] ?? 0) + 1;
+      k.longest = Math.max(k.longest, Math.min(MAX_KILL_DIST, Math.round(Number(dist) || 0)));
+      if (WEAPON_ID.test(weapon)) (k.weapons[weapon] ||= { k: 0, s: 0, h: 0, hd: 0 }).k++;
+      saveCareer(killer, k);
+    }
+    saveCareer(victim, v);
+  };
+  const coinsWon = (userId: string) =>
+    Number((DB.db.prepare("SELECT COALESCE(SUM(delta), 0) n FROM game_ledger WHERE user_id = ? AND reason IN ('pot', 'bonus', 'bounty claimed', 'bounty survived', 'mission')").get(userId) as { n: number }).n);
+  const nameById = (ids: string[]) => {
+    const out: Record<string, string> = {};
+    for (const id of ids) {
+      const r = DB.db.prepare('SELECT name, email FROM auth_users WHERE id = ?').get(id) as { name: string; email: string } | undefined;
+      out[id] = r ? r.name || r.email.split('@')[0] : 'Player';
+    }
+    return out;
+  };
+  /** Everything the stats screen shows for one player. */
+  const statsFor = (userId: string) => {
+    const p = profile(userId);
+    if (!p) return null;
+    const c = careerOf(userId);
+    const ids = [...new Set([...Object.keys(c.victims), ...Object.keys(c.killers)])];
+    const names = nameById(ids);
+    const rivals = ids
+      .map((id) => ({ id, name: names[id], killed: c.victims[id] ?? 0, killedBy: c.killers[id] ?? 0 }))
+      .sort((a, b) => b.killed + b.killedBy - (a.killed + a.killedBy));
+    const weapons = Object.entries(c.weapons)
+      .map(([id, w]) => ({ id, ...w, acc: pct(w.h, w.s), hs: pct(w.hd, w.h) }))
+      .sort((a, b) => b.k - a.k || b.s - a.s);
+    return {
+      id: p.id,
+      name: p.name,
+      wins: p.wins,
+      coinsWon: coinsWon(userId),
+      kills: c.kills,
+      deaths: c.deaths,
+      kd: kd(c.kills, c.deaths),
+      hsKills: c.hsKills,
+      battles: c.battles,
+      missions: c.missions,
+      winRate: pct(p.wins, c.battles),
+      robots: c.robots,
+      drones: c.drones,
+      animals: c.animals,
+      shots: c.shots,
+      hits: c.hits,
+      heads: c.heads,
+      acc: pct(c.hits, c.shots),
+      hsRate: pct(c.heads, c.hits),
+      dmg: c.dmg,
+      streak: c.streak,
+      longest: c.longest,
+      weapons,
+      rivals,
+    };
+  };
+  const leaderboard = () => {
+    const ids = (DB.db.prepare('SELECT s.user_id id FROM game_stats s JOIN auth_users u ON u.id = s.user_id WHERE u.disabled = 0').all() as { id: string }[]).map((r) => r.id);
+    return ids
+      .map((id) => statsFor(id))
+      .filter((x): x is NonNullable<typeof x> => !!x)
+      .map(({ weapons: _w, rivals: _r, ...rest }) => rest)
+      .sort((a, b) => b.wins - a.wins || b.kills - a.kills);
+  };
+
   const addWin = (userId: string) => DB.prepare('UPDATE game_profiles SET wins = wins + 1 WHERE user_id = ?').bind(userId).runSync();
 
   /** The signed-in user for a WebSocket upgrade (reads the session cookie). */
@@ -179,6 +306,12 @@ export function createApp(dataDir: string) {
   game.use('*', auth.sameOrigin);
   game.use('*', auth.requireUser);
   game.get('/profile', (c) => c.json(profile(c.get('user').id)));
+  game.get('/stats', (c) => c.json(statsFor(c.get('user').id)));
+  game.get('/stats/board', (c) => c.json(leaderboard()));
+  game.get('/stats/:id', (c) => {
+    const st = statsFor(c.req.param('id'));
+    return st ? c.json(st) : c.json({ error: 'No such player' }, 404);
+  });
   game.post('/buy', async (c) => {
     const { item } = (await c.req.json().catch(() => ({}))) as { item?: string };
     const def = item ? STORE_BY_ID[item] : undefined;
@@ -287,5 +420,5 @@ export function createApp(dataDir: string) {
     return { kills, level: masteryLevel(kills), up };
   };
 
-  return { listener, userFromCookie, profile, addCoins, addWin, addMasteryKill, db: DB };
+  return { listener, userFromCookie, profile, addCoins, addWin, addMasteryKill, addMatch, addStatBatch, addDeath, db: DB };
 }

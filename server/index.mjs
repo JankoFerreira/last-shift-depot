@@ -51,6 +51,23 @@ function accountMsg(id) {
 }
 const coinsOf = (id) => game.profile(id)?.coins ?? 0;
 const nameOf = (id) => game.profile(id)?.name ?? 'Player';
+const MAX_MATCH_DEATHS = 12;
+/** This match's scoreboard line for a player (by account). */
+function scoreOf(room, account) {
+  room.scores ||= new Map();
+  let r = room.scores.get(account);
+  if (!r) room.scores.set(account, (r = { k: 0, d: 0, hk: 0, s: 0, h: 0, hd: 0, dmg: 0, rk: 0, ak: 0 }));
+  return r;
+}
+/** The scoreboard, with peer ids and names, best first. */
+function scoresOf(room) {
+  const out = [];
+  for (const p of room.players.values()) {
+    if (!p.account) continue;
+    out.push({ id: p.id, name: nameOf(p.account), ...scoreOf(room, p.account) });
+  }
+  return room.mode === 'battle' ? out.sort((a, b) => b.k - a.k || a.d - b.d) : out.sort((a, b) => b.rk - a.rk);
+}
 function addCoins(id, n, reason = 'game') {
   if (!id) return false;
   return game.addCoins(id, n, reason);
@@ -295,7 +312,11 @@ wss.on('connection', (ws, req) => {
       } else if (!v && room.started && room.match?.active) {
         refund(room); // ended without a winner
       }
-      if (v && !room.started) room.mkills = new Map();
+      if (v && !room.started) {
+        room.mkills = new Map();
+        room.scores = new Map();
+        for (const p of room.players.values()) if (p.account) game.addMatch(p.account, room.mode === 'battle' ? 'battle' : 'mission');
+      }
       room.started = v;
       broadcast(room, roomInfo(room));
       return;
@@ -371,10 +392,23 @@ wss.on('connection', (ws, req) => {
       return;
     }
     if (m.t === 'died') {
-      // the victim reports who killed them: pays out any bounty on their head
+      // the victim reports who killed them: stats, and pays out any bounty on their head
       const match = room.match;
       if (room.mode !== 'battle' || !match?.active) return;
       const by = String(m.by || '');
+      if (client.account) {
+        const mine = scoreOf(room, client.account);
+        if (mine.d < MAX_MATCH_DEATHS) {
+          mine.d++;
+          const killer = by && by !== client.id ? match.players.get(by) : '';
+          if (killer) {
+            const ks = scoreOf(room, killer);
+            ks.k++;
+            if (m.hs) ks.hk++;
+          }
+          game.addDeath(client.account, killer || '', String(m.w || ''), !!m.hs, Number(m.d) || 0);
+        }
+      }
       const b = match.bounties.get(client.id);
       const killer = match.players.get(by);
       if (!b || !killer || by === client.id) return;
@@ -385,6 +419,20 @@ wss.on('connection', (ws, req) => {
       if (kc) pushAccount(kc);
       return;
     }
+    if (m.t === 'stat') {
+      // a batch of shots / hits / mission kills from the game (clamped on the server)
+      if (!client.account || !room.started) return;
+      const got = game.addStatBatch(client.account, m);
+      const r = scoreOf(room, client.account);
+      r.s += got.s;
+      r.h += got.h;
+      r.hd += got.hd;
+      r.dmg += got.dmg;
+      r.rk += got.rk + got.dk;
+      r.ak += got.ak;
+      return;
+    }
+    if (m.t === 'scores') return send(ws, { t: 'scores', scores: scoresOf(room) });
     if (m.t === 'mkill') {
       // weapon mastery: a kill with a gun (capped per match)
       if (!client.account || !room.started) return;
@@ -444,7 +492,7 @@ wss.on('connection', (ws, req) => {
         else for (const [acc, amt] of b.from) addCoins(acc, amt, 'bounty refund');
       }
       match.bounties.clear();
-      broadcast(room, { t: 'paid', id: String(m.id), name: nameOf(key), pot: match.pot, bonus: byPeer });
+      broadcast(room, { t: 'paid', id: String(m.id), name: nameOf(key), pot: match.pot, bonus: byPeer, scores: scoresOf(room) });
       for (const p of room.players.values()) pushAccount(p);
       return;
     }

@@ -28,6 +28,7 @@ import { Rockets, ROCKET_SPEC } from './Rockets';
 import { attTier, ATT_GUNS } from './attachments';
 import { COS_BY_ID, MASTERY_CAMOS, MASTERY_GUNS, MASTERY_LEVELS } from './extras';
 import { STORE_BY_ID, UPGRADES, UpgradeId } from './store';
+import { StatBatch, type ScoreRow } from './stats';
 import { ARMOR_REFILL_PRICE, BARE_ARMOR, HELMETS, VESTS, armorHit, type ArmorState, type HelmetId, type VestId } from './armor';
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'intermission' | 'victory' | 'gameover';
@@ -103,6 +104,10 @@ export interface HudState {
   timeSurvived: number;
   nextArenaName: string;
   coop: boolean;
+  /** match scoreboard from the server; shown while Tab is held and at the end */
+  scores: ScoreRow[] | null;
+  scoresHeld: boolean;
+  myId: string;
   isHost: boolean;
   roomCode: string;
   team: TeamMember[];
@@ -550,7 +555,15 @@ export class Game {
           this.refreshAccount();
         }
       }
+      if (d.t === 'scores') {
+        this.scores = d.scores as ScoreRow[];
+        this.emit(true);
+      }
       if (d.t === 'paid') {
+        if (d.scores) this.scores = d.scores as ScoreRow[];
+        // the last few shots may not have reached the server yet
+        this.flushStats();
+        setTimeout(() => this.net?.serverMsg({ t: 'scores' }), 900);
         const bonus = ((d.bonus as Record<string, number>) || {})[this.localId] || 0;
         if (this.battle) this.battle.bonusPaid = bonus;
         this.coinNote(d.id === this.localId ? `+${(d.pot as number) + bonus} COINS · YOU WON THE POT${bonus ? ` (+${bonus} bonus)` : ''}` : `${d.name} won ${d.pot} coins${bonus ? ` · +${bonus} bonus for you` : ''}`);
@@ -792,6 +805,28 @@ export class Game {
       return;
     }
     this.onLocalHit(dmg, from, knock, kind);
+  }
+
+  // ---------------------------------------------------------------- stats
+  /** shots, hits and kills since the last batch sent to the server */
+  statB = new StatBatch();
+  private statT = 10;
+  /** the match scoreboard (from the server), and whether Tab is held */
+  scores: ScoreRow[] | null = null;
+  scoresHeld = false;
+  private scoresT = 0;
+  /** Send what's been counted (every 10 s, and on kills, deaths and the end of a match). */
+  flushStats() {
+    this.statT = 10;
+    if (!this.coop || !this.net?.account) return;
+    const m = this.statB.take();
+    if (m) this.net.serverMsg({ t: 'stat', ...m });
+  }
+  showScores(on: boolean) {
+    if (on === this.scoresHeld) return;
+    this.scoresHeld = on && this.coop;
+    this.scoresT = 0;
+    this.emit(true);
   }
 
   // ---------------------------------------------------------------- body armour
@@ -1311,6 +1346,7 @@ export class Game {
       this.emit(true);
       return;
     }
+    if (this.coop) this.statB.fired(def.id);
     const right = new THREE.Vector3().crossVectors(fwd, this.camera.up).normalize();
     const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
     const speed01 = Math.min(1, Math.hypot(this.player.vel.x, this.player.vel.z) / PLAYER.sprint);
@@ -1435,6 +1471,7 @@ export class Game {
     }
     if (anyHit) {
       this.hits++;
+      if (this.coop) this.statB.hit(def.id, anyHead, [...pvp.values()].reduce((a, b) => a + b, 0));
       if (anyHead) {
         this.headshots++;
         this.audio.play('headshot', { volume: 0.8 });
@@ -1589,6 +1626,7 @@ export class Game {
   /** Called from the input loop: U opens the upgrade menu, 1–4 buy. Returns true if it used the keys. */
   private handleUpgradeKeys() {
     const inp = this.input;
+    this.showScores(inp.keys.has('Tab'));
     if (inp.pressed.has('KeyU')) {
       if (!this.canUpgrade) this.upNote(this.net?.account ? 'Coins work in co-op matches' : 'Sign in to use coins');
       else this.upMenu = !this.upMenu;
@@ -1713,6 +1751,10 @@ export class Game {
     }
     if (d.by !== this.localId) return;
     this.kills++;
+    if (this.coop) {
+      if (d.k === 'd') this.statB.drone();
+      else this.statB.robot();
+    }
     if (this.coop && MASTERY_GUNS.includes(this.vm.def.id)) this.net?.serverMsg({ t: 'mkill', w: this.vm.def.id });
     const label = d.label ? `${d.label} +${d.pts}` : `+${d.pts}`;
     this.popup = (d.mult as number) > 1 ? `${label}  x${d.mult}` : label;
@@ -2082,6 +2124,11 @@ export class Game {
     }
     if (this.upMsgT > 0 && (this.upMsgT -= dt) <= 0) this.upMsg = '';
     if (this.armorCd > 0) this.armorCd -= dt;
+    if ((this.statT -= dt) <= 0) this.flushStats();
+    if (this.scoresHeld && (this.scoresT -= dt) <= 0) {
+      this.scoresT = 1;
+      this.net?.serverMsg({ t: 'scores' });
+    }
     this.upHintT = Math.max(0, this.upHintT - dt);
     const bt = this.battle;
     const menuKeys = canAct && (this.handleUpgradeKeys() || (!!bt && !this.upMenu && bt.calls.handleKeys(inp)));
@@ -2434,6 +2481,9 @@ export class Game {
       timeSurvived: Math.floor(this.runTime),
       nextArenaName: ARENAS[this.arena + 1]?.name ?? '',
       coop: this.coop,
+      scores: this.scores,
+      scoresHeld: this.scoresHeld,
+      myId: this.localId,
       isHost: this.isHost,
       roomCode: this.net?.code ?? '',
       team,

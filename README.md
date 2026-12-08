@@ -338,3 +338,11 @@ Bought in the store (ARMOUR tab), worn in battles and co-op, and visible to ever
 | Titan Face Shield | 1,400 | headshots do 55% less; off after 3 headshots |
 
 Headshots skip your armour unless you wear a helmet. In a match, U then 6 refills armour, plates and helmet for 10 coins (15 s cooldown); blue plates on the map (and in airdrops) give +25, up to 50 without a vest. Shooters get a blue hitmarker while their target's armour is up. The maths lives in `src/game/armor.ts`; `npm run test:armor` (needs `DATA_DIR`) checks it end to end.
+
+## Stats
+
+Counted on the server in room games (battles and co-op missions), so nobody can fake them.
+
+- **STATS** on the main menu: career (wins, kills, deaths, K/D, accuracy, headshots, headshot kills, best streak, longest kill, damage, robots, animals, coins won), **Rivals** (who you've killed most, who's killed you most, head to head, with a side-by-side compare), **Weapons** (kills, accuracy and headshots per gun) and a **Leaderboard** you can sort.
+- Hold **Tab** in a match for the live scoreboard; the end-of-battle screen shows it too.
+- The game sends shots and hits every 10 s (and on kills and deaths); the victim reports who killed them. The server caps each batch (`STAT_CAPS` in `src/game/stats.ts`). `npm run test:stats` checks it all.

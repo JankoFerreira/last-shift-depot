@@ -164,6 +164,7 @@ export class Net {
           case 'mastery':
           case 'bonus':
           case 'paid':
+          case 'scores':
           case 'reward':
             this.onMessage('server', m);
             break;

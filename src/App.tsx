@@ -7,6 +7,7 @@ import { Quality } from './game/settings';
 import { FIELD_INFO } from './game/battle/fields';
 import { AccountMenu, LoginScreen, useAuth } from './auth';
 import { StoreScreen } from './StoreScreen';
+import { Scoreboard, StatsScreen } from './StatsScreen';
 
 const CONTROLS: [string, string][] = [
   ['WASD', 'Move'],
@@ -188,7 +189,7 @@ function BattlePanel({ hud }: { hud: HudState }) {
       {b.build && <BuildPanel b={b.build} />}
       {b.phase === 'fight' && !hud.dead && (
         <div className="radar-in" data-testid="radar-in">
-          RADAR IN {b.radarIn}s · HOLD M FOR MAP{b.treasures > 0 && ` · ${b.treasures} TREASURE ✕ ON THE MAP`}
+          RADAR IN {b.radarIn}s · HOLD M FOR MAP · TAB SCORES{b.treasures > 0 && ` · ${b.treasures} TREASURE ✕ ON THE MAP`}
         </div>
       )}
       {b.crack > 0 && (
@@ -248,6 +249,7 @@ export default function App() {
   const [netErr, setNetErr] = useState('');
   const [showLogin, setShowLogin] = useState(false);
   const [showStore, setShowStore] = useState(false);
+  const [showStats, setShowStats] = useState(false);
   const auth = useAuth();
   const [stakeIn, setStakeIn] = useState('0');
   const [busy, setBusy] = useState(false);
@@ -375,6 +377,12 @@ export default function App() {
         <i />
       </div>
 
+      {playing && hud?.scoresHeld && (
+        <div className="tab-scores" data-testid="tab-scores">
+          <div className="kicker">{hud.battle ? 'BATTLE' : 'CO-OP'} SCOREBOARD · HOLD TAB</div>
+          {hud.scores ? <Scoreboard rows={hud.scores} me={hud.myId} battle={!!hud.battle} /> : <p className="tag">Loading…</p>}
+        </div>
+      )}
       {playing && hud && (
         <div className="hud">
           {hud.battle && <BattlePanel hud={hud} />}
@@ -533,6 +541,9 @@ export default function App() {
                   </span>
                   <button data-testid="open-store" onClick={() => setShowStore(true)}>
                     STORE
+                  </button>
+                  <button data-testid="open-stats" onClick={() => setShowStats(true)}>
+                    STATS
                   </button>
                   <AccountMenu />
                 </>
@@ -912,6 +923,7 @@ export default function App() {
             <div className="sub-stats">
               {hud.hits} hits from {hud.shots} shots · {Math.floor(hud.battle.time / 60)}:{String(hud.battle.time % 60).padStart(2, '0')}
             </div>
+            {hud.scores && hud.scores.length > 1 && <Scoreboard rows={hud.scores} me={hud.myId} battle />}
             <button className="primary" data-testid="to-lobby" onClick={() => g().toLobby()}>
               BACK TO THE LOBBY
             </button>
@@ -975,6 +987,7 @@ export default function App() {
           </button>
         </div>
       )}
+      {showStats && s === 'menu' && auth.status === 'signed-in' && <StatsScreen onClose={() => setShowStats(false)} />}
       {showStore && s === 'menu' && auth.status === 'signed-in' && <StoreScreen onClose={() => setShowStore(false)} onChanged={() => g().refreshAccount()} />}
 
       {hud?.battle?.calls.menu && playing && (

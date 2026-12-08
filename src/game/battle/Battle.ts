@@ -167,6 +167,8 @@ export class Battle {
   /** hits taken from each attacker this life (for clean-kill bonuses) and whether the last one was a headshot */
   private hitsFrom = new Map<string, number>();
   private lastHead = false;
+  /** kills this life (for the best-streak stat) */
+  private streak = 0;
   /** buried treasure: the host picks the spots when the fight starts */
   treasures: { id: number; x: number; z: number; dug: boolean; mesh: THREE.Object3D }[] = [];
   private trsT = 0;
@@ -557,7 +559,7 @@ export class Battle {
     const hs = !!by && by === this.lastAttacker && this.lastHead;
     const n = by ? this.hitsFrom.get(by) || 0 : 0;
     g.net?.all({ t: 'bdead', by, lives: this.lives, w: this.lastWeapon, hs, n });
-    this.onDeathEvent(this.me, by, this.lives, this.lastWeapon);
+    this.onDeathEvent(this.me, by, this.lives, this.lastWeapon, hs, n);
     this.hitsFrom.clear();
     this.lastHead = false;
     g.dead = true;
@@ -590,6 +592,8 @@ export class Battle {
       if (by === this.me) {
         this.kills++;
         g.kills++;
+        g.statB.streak(++this.streak);
+        g.flushStats();
         g.popupText(lives > 0 ? `KILLED ${victim.toUpperCase()}` : `ELIMINATED ${victim.toUpperCase()}`);
         g.audio.play('headshot', { volume: 0.7 });
         if (id !== this.me) {
@@ -608,7 +612,13 @@ export class Battle {
         g.audio.play('grenadeBoom', { volume: 0.6, pos: at });
       } else g.audio.play(ds === 'robot' ? 'robotdown' : (ds as 'trombone' | 'scream'), { volume: 0.9, pos: at });
     }
-    if (id === this.me && by && by !== id) g.net?.serverMsg({ t: 'died', by });
+    if (id === this.me) {
+      // stats: who got me, with what, how far
+      const kpos = by && by !== id ? g.remotes.get(by)?.pos : null;
+      g.net?.serverMsg({ t: 'died', by: by && by !== id ? by : '', w, hs, d: kpos ? Math.round(kpos.distanceTo(g.player.pos)) : 0 });
+      this.streak = 0;
+      g.flushStats();
+    }
     if (lives <= 0) {
       this.outOrder.push(id);
       this.log(`${victim} is out`);
@@ -948,6 +958,7 @@ export class Battle {
     if (by === this.me) {
       this.g.popupText(`${name.toUpperCase()} DOWN`);
       this.earn('animal', { big: kind === 'lion' || kind === 'bear' });
+      this.g.statB.animal();
       this.log(`${this.g.playerName} took down a ${name}`);
     } else if (by) this.log(`${this.nameOf(by)} took down a ${name}`);
   }
