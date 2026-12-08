@@ -62,6 +62,7 @@ export const BOUNTY_AMOUNTS = [25, 50, 100];
 // ---------------------------------------------------------------- weapon mastery
 export const MASTERY_GUNS = ['smg', 'shotgun', 'rifle', 'marksman', 'warden', 'phantom', 'reaper', 'hydra', 'tempest', 'arc', 'pistol', 'viper', 'needle', 'magnum'];
 export const MASTERY_LEVELS = [
+  // skip = what skipping used to cost (removed); kept only so old skips can be refunded
   { level: 1, kills: 10, name: 'Bronze', skip: 150 },
   { level: 2, kills: 25, name: 'Silver', skip: 300 },
   { level: 3, kills: 50, name: 'Gold', skip: 500 },

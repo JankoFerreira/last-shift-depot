@@ -100,6 +100,60 @@ export function createApp(dataDir: string) {
     DB.prepare('INSERT INTO game_ledger (user_id, delta, reason, at) VALUES (?, ?, ?, ?)').bind(userId, delta, reason, Date.now()).runSync();
     return true;
   };
+  /**
+   * One-time repair for the removed "pay to skip a mastery level". A skip set the gun's kill
+   * count to that level's target, so for every skipped level we take back its whole band of
+   * kills (e.g. skipping to Silver removes 25 − 10 = 15). Kills earned after the skip are kept.
+   * The coins paid are refunded, and the ledger rows are marked so this never runs twice.
+   */
+  const undoMasterySkips = () => {
+    const rows = DB.db.prepare("SELECT id, user_id, delta, reason FROM game_ledger WHERE reason LIKE 'mastery:%' ORDER BY id").all() as { id: number; user_id: string; delta: number; reason: string }[];
+    if (!rows.length) return [];
+    const groups = new Map<string, typeof rows>();
+    for (const r of rows) {
+      const k = `${r.user_id}|${r.reason.slice('mastery:'.length)}`;
+      groups.set(k, [...(groups.get(k) ?? []), r]);
+    }
+    const report: { user: string; gun: string; skips: number; before: number; after: number; refund: number }[] = [];
+    DB.db.exec('BEGIN');
+    try {
+      for (const [k, list] of groups) {
+        const [userId, gun] = k.split('|');
+        let removed = 0;
+        let refund = 0;
+        for (const r of list) {
+          const i = MASTERY_LEVELS.findIndex((m) => m.skip === -r.delta);
+          if (i >= 0) removed += MASTERY_LEVELS[i].kills - (i ? MASTERY_LEVELS[i - 1].kills : 0);
+          refund += -r.delta;
+        }
+        const row = DB.db.prepare('SELECT equipped FROM game_profiles WHERE user_id = ?').get(userId) as { equipped: string } | undefined;
+        if (row) {
+          const eq = JSON.parse(row.equipped || '{}');
+          const mastery = { ...(eq.mastery ?? {}) };
+          const before = mastery[gun] ?? 0;
+          const after = Math.max(0, before - removed);
+          mastery[gun] = after;
+          const gcamo = { ...(eq.gcamo ?? {}) };
+          const lvl = masteryLevel(after);
+          if ((gcamo[gun] ?? 0) > lvl) {
+            if (lvl) gcamo[gun] = lvl;
+            else delete gcamo[gun];
+          }
+          DB.db.prepare('UPDATE game_profiles SET equipped = ?, coins = coins + ? WHERE user_id = ?').run(JSON.stringify({ ...eq, mastery, gcamo }), refund, userId);
+          DB.db.prepare('INSERT INTO game_ledger (user_id, delta, reason, at) VALUES (?, ?, ?, ?)').run(userId, refund, `mastery-refund:${gun}`, Date.now());
+          report.push({ user: userId, gun, skips: list.length, before, after, refund });
+        }
+        for (const r of list) DB.db.prepare("UPDATE game_ledger SET reason = 'mastery-undone:' || substr(reason, 9) WHERE id = ?").run(r.id);
+      }
+      DB.db.exec('COMMIT');
+    } catch (e) {
+      DB.db.exec('ROLLBACK');
+      throw e;
+    }
+    return report;
+  };
+  for (const r of undoMasterySkips()) console.log(`[mastery] undid ${r.skips} skip(s) on ${r.gun} for ${r.user}: kills ${r.before} → ${r.after}, refunded ${r.refund} coins`);
+
   const addWin = (userId: string) => DB.prepare('UPDATE game_profiles SET wins = wins + 1 WHERE user_id = ?').bind(userId).runSync();
 
   /** The signed-in user for a WebSocket upgrade (reads the session cookie). */
@@ -200,19 +254,8 @@ export function createApp(dataDir: string) {
   });
 
   // ---------------------------------------------------------------- weapon mastery
-  /** Pay to skip to the next mastery level on a gun. */
-  game.post('/mastery/skip', async (c) => {
-    const { gun } = (await c.req.json().catch(() => ({}))) as { gun?: string };
-    const me = profile(c.get('user').id)!;
-    if (!gun || !MASTERY_GUNS.includes(gun)) return c.json({ error: 'No such gun' }, 400);
-    const kills = me.equipped.mastery[gun] ?? 0;
-    const next = MASTERY_LEVELS.find((m) => kills < m.kills);
-    if (!next) return c.json({ error: 'Already maxed out' }, 400);
-    if (!addCoins(me.id, -next.skip, `mastery:${gun}`)) return c.json({ error: 'Not enough coins' }, 400);
-    const eq = { ...me.equipped, mastery: { ...me.equipped.mastery, [gun]: next.kills }, gcamo: { ...me.equipped.gcamo, [gun]: next.level } };
-    DB.prepare('UPDATE game_profiles SET equipped = ? WHERE user_id = ?').bind(JSON.stringify(eq), me.id).runSync();
-    return c.json(profile(me.id));
-  });
+  // Mastery is earned with kills only. Skipping was removed (Dec 2026); see undoMasterySkips below.
+  game.post('/mastery/skip', (c) => c.json({ error: 'Mastery can only be earned with kills' }, 410));
   void ATT_TIERS;
 
   app.route('/api/game', game);

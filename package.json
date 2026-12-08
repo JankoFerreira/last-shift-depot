@@ -16,7 +16,8 @@
     "build:server": "esbuild server/app.ts --bundle --platform=node --format=esm --packages=external --loader:.sql=text --outfile=server-dist/app.mjs --log-level=warning",
     "test:store": "node tests/store.mjs",
     "test:extras": "node tests/extras.mjs",
-    "test:armor": "node tests/armor.mjs"
+    "test:armor": "node tests/armor.mjs",
+    "test:repair": "node tests/mastery-repair.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

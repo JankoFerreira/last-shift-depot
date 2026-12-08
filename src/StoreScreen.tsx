@@ -277,7 +277,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
           </div>
         ) : tab === 'mastery' ? (
           <>
-            <p className="tag">Kills with a gun level it up and unlock its mastery camos: Bronze (10), Silver (25), Gold (50), Diamond (100) and Dark Matter (200, animated). Or pay to skip to the next level.</p>
+            <p className="tag">Kills with a gun level it up and unlock its mastery camos: Bronze (10), Silver (25), Gold (50), Diamond (100) and Dark Matter (200, animated). No shortcuts: every camo has to be earned.</p>
             <div className="mastery-list">
               {MASTERY_GUNS.map((gun) => {
                 const kills = p?.equipped.mastery?.[gun] ?? 0;
@@ -304,11 +304,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                         );
                       })}
                     </div>
-                    {next && (
-                      <button data-testid={`skip-${gun}`} disabled={!!busy || (p?.coins ?? 0) < next.skip} onClick={() => act(`skip${gun}`, '/mastery/skip', { gun })}>
-                        SKIP TO {next.name.toUpperCase()} · ◉ {next.skip}
-                      </button>
-                    )}
+                    {next && <div className="m-next">{next.kills - kills} more kills for {next.name}</div>}
                   </div>
                 );
               })}

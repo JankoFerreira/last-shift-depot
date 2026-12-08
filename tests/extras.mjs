@@ -78,9 +78,8 @@ try {
   const r = await api(A, '/buy', { item: 'skin-aurora' });
   check('Crate exclusives can’t be bought', r.status === 400);
   await A.click('[data-testid=store-tab-mastery]');
-  await A.click('[data-testid=skip-rifle]');
-  await until(A, () => (window.__lastShift.profile?.equipped.mastery?.rifle ?? 0) === 10);
-  check('Paying to skip a mastery level unlocks the camo', (await st(A, () => window.__lastShift.profile.equipped.gcamo.rifle)) === 1);
+  const sk = await api(A, '/mastery/skip', { gun: 'rifle' });
+  check('Mastery levels can’t be bought or skipped', sk.status === 410 && (await A.locator('[data-testid^=skip-]').count()) === 0);
   await A.screenshot({ path: `${SHOTS}/extras-03-mastery.png` });
   await A.click('[data-testid=store-close]');
 
@@ -194,9 +193,9 @@ try {
   await st(B, (by) => { const g = window.__lastShift; g.invulnT = 0; g.battle.lastAttacker = by; g.battle.lastWeapon = 'rifle'; g.debug.invulnerable = false; g.hurt(500, g.player.pos.clone(), g.player.pos.clone().set(0, 0, 0), by); }, aId);
   await until(B, () => window.__lastShift.battle.feed.some((f) => f.text.includes('👑')), null, 10000);
   check('Your kill icon shows in everyone’s kill feed', true, await st(B, () => window.__lastShift.battle.feed.map((f) => f.text).join(' | ')));
-  await until(A, () => (window.__lastShift.profile?.equipped.mastery?.rifle ?? 0) >= 11 || false, null, 5000).catch(() => {});
+  await until(A, () => (window.__lastShift.profile?.equipped.mastery?.rifle ?? 0) >= 1 || false, null, 5000).catch(() => {});
   const mk = (await api(A, '/profile')).json.equipped.mastery.rifle;
-  check('Kills count towards weapon mastery', mk === 11, `rifle kills ${mk}`);
+  check('Kills count towards weapon mastery', mk === 1, `rifle kills ${mk}`);
   await A.keyboard.press('KeyB');
   await until(B, (id) => window.__lastShift.remotes.get(id).emote === 'floss', aId, 10000);
   check('B: your dance plays for the other player', true);

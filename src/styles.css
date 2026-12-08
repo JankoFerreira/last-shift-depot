@@ -418,3 +418,4 @@ kbd { font-family: var(--font); font-size: 13px; color: var(--ink); border: 1px 
 .armor-row .ar-helm.off { opacity: 0.35; }
 .armor-row .ar-helm i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); }
 .armor-row .ar-helm i.on { background: #8fd0ff; }
+.m-next { font: 600 11px var(--mono, monospace); color: #9aa4b2; margin-top: 6px; }
