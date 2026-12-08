@@ -8,9 +8,9 @@ import { QUALITY, settings } from '../settings';
 
 // ---------------------------------------------------------------- layout
 /** Layout scale: the island was designed at 320 m and is built 1.8× bigger (576 m). */
-export const S = 1.8;
+export const S = 2.5;
 const s = (n: number) => n * S;
-export const HALF = 288;
+export const HALF = 400;
 /** horizon / fog colour of the sky */
 export const SKY_HORIZON = 0x9cb0bf;
 export const WATER = 0;
@@ -97,7 +97,7 @@ function rawHeight(x: number, z: number) {
 
 let terrain: Terrain | null = null;
 export function emberTerrain() {
-  if (!terrain) terrain = new Terrain(HALF, 2, heightFn);
+  if (!terrain) terrain = new Terrain(HALF, 2.5, heightFn);
   return terrain;
 }
 
@@ -709,7 +709,7 @@ export function buildEmber(w: World) {
   let tries = 0;
   // clusters (woods) plus scattered singles
   const clusters: [number, number, number, number][] = [];
-  for (let i = 0; i < 70; i++) clusters.push([(r() * 2 - 1) * (HALF - 20), (r() * 2 - 1) * (HALF - 20), 12 + r() * 26, 14 + Math.floor(r() * 30)]);
+  for (let i = 0; i < 135; i++) clusters.push([(r() * 2 - 1) * (HALF - 20), (r() * 2 - 1) * (HALF - 20), 12 + r() * 26, 14 + Math.floor(r() * 30)]);
   const place = (x: number, z: number) => {
     if (!okForTree(x, z)) return;
     const h = ground(x, z);
@@ -719,6 +719,7 @@ export function buildEmber(w: World) {
     m4.compose(new THREE.Vector3(x, h - 0.2, z), quat, new THREE.Vector3(s, s * (0.9 + r() * 0.4), s));
     trunks.push(m4.clone());
     (pine ? pines : leaves).push(m4.clone());
+    w.trees.push({ x, y: h - 0.2, z, s, kind: pine ? 'pine' : 'leaf' });
     const tr = 0.3 * s;
     w.colliders.push(makeBox(x - tr, h - 1, z - tr, x + tr, h + 6 * s, z + tr));
   };
@@ -727,7 +728,7 @@ export function buildEmber(w: World) {
     const d = Math.sqrt(r()) * rad;
     place(cx + Math.cos(a) * d, cz + Math.sin(a) * d);
   }
-  while (tries++ < 1400) place((r() * 2 - 1) * (HALF - 12), (r() * 2 - 1) * (HALF - 12));
+  while (tries++ < 2700) place((r() * 2 - 1) * (HALF - 12), (r() * 2 - 1) * (HALF - 12));
   const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[]) => {
     if (!list.length) return;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
@@ -756,7 +757,7 @@ export function buildEmber(w: World) {
   inst(geos.trunk, new THREE.MeshStandardMaterial({ color: 0x1c1816, roughness: 1 }), dead);
 
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x6e6a64, roughness: 0.95, flatShading: true });
-  for (let i = 0; i < 380; i++) {
+  for (let i = 0; i < 730; i++) {
     const x = (r() * 2 - 1) * (HALF - 14);
     const z = (r() * 2 - 1) * (HALF - 14);
     if (Math.hypot(x, z) < 24 || ground(x, z) < 0.3 || nearSite(x, z, 3)) continue;

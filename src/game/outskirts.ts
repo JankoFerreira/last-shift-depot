@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rng } from './battle/terrain';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { World } from './World';
 import { makeBox } from './physics';
@@ -327,6 +328,8 @@ export function buildOutskirts(w: World) {
   const pineMat = new THREE.MeshStandardMaterial({ color: 0x24361e, roughness: 0.95, flatShading: true });
   const barkMat = new THREE.MeshStandardMaterial({ map: T.barkTexture(), roughness: 1 });
   const spots: [number, number, boolean][] = [];
+  // seeded, so every player has the same trees (they can be climbed in battles)
+  const rnd = rng(1207);
   const blocked = (x: number, z: number) =>
     Math.abs(x) < 4.5 || // road
     (x > -23 && x < -7 && z > -18 && z < -5) ||
@@ -335,9 +338,9 @@ export function buildOutskirts(w: World) {
     (Math.abs(z + 6) < 9 && Math.abs(x) < 18);
   // outside ring
   for (let i = 0; i < 70; i++) {
-    const a = (i / 70) * Math.PI * 2 + Math.random() * 0.05;
-    const r = A + 4 + Math.random() * 12;
-    spots.push([Math.cos(a) * r, Math.sin(a) * r, Math.random() < 0.5]);
+    const a = (i / 70) * Math.PI * 2 + rnd() * 0.05;
+    const r = A + 4 + rnd() * 12;
+    spots.push([Math.cos(a) * r, Math.sin(a) * r, rnd() < 0.5]);
   }
   // inside clusters
   const clusters: [number, number][] = [
@@ -350,10 +353,10 @@ export function buildOutskirts(w: World) {
   ];
   for (const [cx, cz] of clusters)
     for (let k = 0; k < 5; k++) {
-      const x = cx + (Math.random() - 0.5) * 9;
-      const z = cz + (Math.random() - 0.5) * 9;
+      const x = cx + (rnd() - 0.5) * 9;
+      const z = cz + (rnd() - 0.5) * 9;
       if (Math.abs(x) > A - 2 || Math.abs(z) > A - 2 || blocked(x, z)) continue;
-      spots.push([x, z, Math.random() < 0.4]);
+      spots.push([x, z, rnd() < 0.4]);
     }
   const broad = spots.filter((s) => !s[2]);
   const pines = spots.filter((s) => s[2]);
@@ -363,12 +366,15 @@ export function buildOutskirts(w: World) {
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     list.forEach(([x, z], i) => {
-      const s = 0.8 + Math.random() * 0.6;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI * 2);
+      const s = 0.8 + rnd() * 0.6;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * Math.PI * 2);
       m.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s, s));
       trunks.setMatrixAt(i, m);
       leaves.setMatrixAt(i, m);
-      if (Math.abs(x) < A && Math.abs(z) < A) w.colliders.push(makeBox(x - 0.3 * s, 0, z - 0.3 * s, x + 0.3 * s, 5, z + 0.3 * s));
+      if (Math.abs(x) < A && Math.abs(z) < A) {
+        w.colliders.push(makeBox(x - 0.3 * s, 0, z - 0.3 * s, x + 0.3 * s, 5, z + 0.3 * s));
+        w.trees.push({ x, y: 0, z, s, kind: leafGeo === geo.pine ? 'pine' : 'leaf' });
+      }
     });
     trunks.castShadow = leaves.castShadow = true;
     trunks.receiveShadow = leaves.receiveShadow = true;

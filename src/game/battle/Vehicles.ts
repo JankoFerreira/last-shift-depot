@@ -190,7 +190,7 @@ export class Vehicles {
     const climb = (ny - v.pos.y) / Math.max(0.01, Math.abs(v.speed * dt));
     let blocked = climb > 1.4;
     const r = 1.0;
-    for (const c of g.world.colliders) {
+    for (const c of g.world.near(nx, nz, 3)) {
       if (c.max.y < ny + 0.5 || c.min.y > ny + 1.4) continue;
       if (c.max.x - c.min.x > 60 || c.max.z - c.min.z > 60) continue;
       if (nx + r > c.min.x && nx - r < c.max.x && nz + r > c.min.z && nz - r < c.max.z) {

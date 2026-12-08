@@ -1032,7 +1032,7 @@ export default function App() {
           {hud.battle.myBounty > 0 && <div className="pill warn">◉ {hud.battle.myBounty} BOUNTY ON YOU</div>}
           {hud.battle.dancing && <div className="pill">DANCING</div>}
           {hud.battle.calls.msg && <div className="pill">{hud.battle.calls.msg}</div>}
-          <div className="keys">C call-ins{hud.battle.vehicle.owned.length ? ` · V ${hud.battle.vehicle.out ? 'vehicle' : 'call vehicle'}${hud.battle.vehicle.cooldown && !hud.battle.vehicle.out ? ` (${hud.battle.vehicle.cooldown}s)` : ''}` : ''} · B dance</div>
+          <div className="keys">C call-ins{hud.battle.vehicle.owned.length ? ` · V ${hud.battle.vehicle.out ? 'vehicle' : 'call vehicle'}${hud.battle.vehicle.cooldown && !hud.battle.vehicle.out ? ` (${hud.battle.vehicle.cooldown}s)` : ''}` : ''} · H hide · B dance</div>
         </div>
       )}
       {hud?.upgrade && hud.upgrade.open && playing && (

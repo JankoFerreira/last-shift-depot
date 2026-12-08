@@ -85,7 +85,7 @@ function emberField(): FieldDef {
   const spawns: THREE.Vector3[] = [];
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    for (let r = 130; r < 240; r += 4) {
+    for (let r = 150; r < 300; r += 4) {
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       if (dry(x, z)) {
@@ -185,7 +185,7 @@ function emberField(): FieldDef {
     id: 'ember',
     name: 'Ember Island',
     blurb: 'A big wild island: river, lake with an island, two mountains, boats, watchtowers, and a smoking volcano.',
-    size: 'Huge · 576 m',
+    size: 'Huge · 800 m',
     arena,
     centre: v(0, 2.2, 0),
     spawns,
@@ -230,10 +230,10 @@ export function fields(): FieldDef[] {
   return cache;
 }
 export const FIELD_INFO = [
-  { id: 'ember', name: 'Ember Island', size: 'Huge · 576 m', blurb: 'River, lake island, two mountains, boats, watchtowers and a smoking volcano.' },
-  { id: 'canyon', name: 'Dust Canyon', size: 'Large · 440 m', blurb: 'Desert mesas, a dry riverbed, an oasis and a ghost mine camp.' },
-  { id: 'frost', name: 'Frostpeak', size: 'Large · 460 m', blurb: 'Snowfall, pine forests, a frozen lake, cabins and a radar station.' },
-  { id: 'town', name: 'Ghost Town', size: 'Medium · 360 m', blurb: 'Empty streets, a church, a water tower, barns and a river.' },
+  { id: 'ember', name: 'Ember Island', size: 'Huge · 800 m', blurb: 'River, lake island, two mountains, boats, watchtowers and a smoking volcano.' },
+  { id: 'canyon', name: 'Dust Canyon', size: 'Huge · 700 m', blurb: 'Desert mesas, a dry riverbed, an oasis and a ghost mine camp.' },
+  { id: 'frost', name: 'Frostpeak', size: 'Huge · 740 m', blurb: 'Snowfall, pine forests, a frozen lake, cabins and a radar station.' },
+  { id: 'town', name: 'Ghost Town', size: 'Large · 580 m', blurb: 'Empty streets, a church, a water tower, barns and a river.' },
   { id: 'farm', name: 'Outskirts Farm', size: 'Small · 80 m', blurb: 'The mission farm: farmhouse, barn loft and treelines. Quick matches.' },
 ];
 export function field(id: string) {

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { PLATE_PICKUP } from '../armor';
+import { setBattleCamo } from '../RemotePlayers';
+import { Hiding } from './Hiding';
 import { ATT_GUNS, ATT_KINDS, type AttSet } from '../attachments';
 import { COS_BY_ID, MASTERY_GUNS } from '../extras';
 import { Vehicles } from './Vehicles';
@@ -56,7 +58,7 @@ export const MAP_TIME = 420;
 const CRACK_TIME = 20;
 const DROP_HEIGHT = 70;
 /** messages about things that belong to one map (ignored if they arrive after a map change) */
-const MAP_BOUND = new Set(['loot', 'loot+', 'taken', 'take', 'drop', 'trs', 'trdug', 'dig', 'ani', 'ahit', 'adead', 'placed', 'trap', 'spear', 'adreq', 'adrop', 'mortar', 'dshot']);
+const MAP_BOUND = new Set(['hole', 'loot', 'loot+', 'taken', 'take', 'drop', 'trs', 'trdug', 'dig', 'ani', 'ahit', 'adead', 'placed', 'trap', 'spear', 'adreq', 'adrop', 'mortar', 'dshot']);
 
 /** Only keep attachment tiers that gun can actually take. */
 function sanitizeAtt(gun: string, a: unknown): AttSet | undefined {
@@ -203,9 +205,11 @@ export class Battle {
   }
   private outOrder: string[] = []; // who got eliminated, in order
   private tmp = new THREE.Vector3();
+  /** foxholes and tree climbing */
+  hiding = new Hiding(this);
 
   constructor(
-    private g: Game,
+    readonly g: Game,
     public field: FieldDef,
     pot: number,
   ) {
@@ -229,6 +233,7 @@ export class Battle {
       r.lives = LIVES;
       r.battle = true;
     }
+    setBattleCamo(field.id);
   }
 
   private wireAnimals() {
@@ -336,10 +341,11 @@ export class Battle {
 
     // wild animals: the host runs them, everyone else follows snapshots
     if (g.isHost) {
-      const targets: AnimalTarget[] = [{ id: this.me, pos: p, alive: !g.dead && !g.dying, inWater: this.wading }];
+      // animals can't find you in a foxhole or up a tree
+      const targets: AnimalTarget[] = [{ id: this.me, pos: p, alive: !g.dead && !g.dying && !this.hiding.hidden, inWater: this.wading }];
       for (const r of g.remotes.values()) {
         const inWater = this.field.water !== undefined && g.world.heightAt(r.pos.x, r.pos.z) < this.field.water - 0.25 && r.pos.y < this.field.water + 0.2;
-        targets.push({ id: r.id, pos: r.pos, alive: r.alive && r.lives > 0, inWater });
+        targets.push({ id: r.id, pos: r.pos, alive: r.alive && r.lives > 0 && !r.hiding, inWater });
       }
       this.animals.update(dt, targets, this.phase === 'fight');
       this.aniT -= dt;
@@ -410,10 +416,11 @@ export class Battle {
   prompt() {
     if (this.phase === 'build') return this.buildPrompt();
     if (this.g.dead || this.phase === 'over' || this.phase === 'reveal') return '';
+    if (this.hiding.mode) return this.hiding.prompt();
     const tr = this.phase === 'fight' ? this.nearTreasure(this.g.player.pos) : null;
     if (tr) return this.digId === tr.id && this.digT > 0 ? `Digging… ${Math.round((this.digT / DIG_TIME) * 100)}%` : 'Hold E  Dig for treasure';
     const it = this.loot.nearest(this.g.player.pos);
-    if (!it) return '';
+    if (!it) return this.phase === 'fight' ? this.hiding.prompt() : '';
     if (!this.wants(it.kind)) return it.kind === 'medkit' ? 'Health full' : it.kind === 'armor' ? 'Armour full' : `${lootLabel(it)} (full)`;
     return `E  Pick up ${lootLabel(it)}`;
   }
@@ -667,6 +674,9 @@ export class Battle {
         g.hurt(d.dmg as number, f, knock, from, false, d.head ? 'head' : '');
         break;
       }
+      case 'hole':
+        this.hiding.onNet(from, d);
+        break;
       case 'adreq':
       case 'adrop':
       case 'mortar':
@@ -1036,7 +1046,9 @@ export class Battle {
     for (const sp of this.spears) g.scene.remove(sp.mesh);
     this.spears = [];
     this.mapMode = '';
+    this.hiding.reset();
     this.field = f;
+    setBattleCamo(f.id);
     g.loadBattleWorld(f.arena);
     this.loot = new Loot(g.scene, g.world, f.loot);
     this.placeables = new Placeables(g.scene, g.world, g.localId);
@@ -1191,7 +1203,8 @@ export class Battle {
     const meAlive = !g.dead;
     if (this.mapMode !== 'traps' && meAlive) players.push({ x: g.player.pos.x, z: g.player.pos.z, yaw: g.player.yaw, name: g.playerName, color: '#ffb21a', me: true });
     if (this.mapMode === 'radar')
-      for (const r of g.remotes.values()) if (r.alive && r.lives > 0) players.push({ x: r.pos.x, z: r.pos.z, yaw: r.yaw, name: r.name, color: '#' + r.color.toString(16).padStart(6, '0'), me: false });
+      // the free radar sweep can't see anyone hiding; a paid UAV scan can
+      for (const r of g.remotes.values()) if (r.alive && r.lives > 0 && (!r.hiding || this.calls.uavT > 0)) players.push({ x: r.pos.x, z: r.pos.z, yaw: r.yaw, name: r.name, color: '#' + r.color.toString(16).padStart(6, '0'), me: false });
     this.mapView.draw(canvas, this.placeables.list, players, {
       traps: this.mapMode === 'traps' ? 'all' : 'mine',
       me: this.me,
@@ -1256,6 +1269,8 @@ export class Battle {
   }
 
   dispose() {
+    setBattleCamo('');
+    this.hiding.dispose();
     this.loot.dispose();
     this.placeables.dispose();
     this.animals.dispose();

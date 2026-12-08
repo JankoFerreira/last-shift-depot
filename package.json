@@ -18,7 +18,8 @@
     "test:extras": "node tests/extras.mjs",
     "test:armor": "node tests/armor.mjs",
     "test:repair": "node tests/mastery-repair.mjs",
-    "test:stats": "node tests/stats.mjs"
+    "test:stats": "node tests/stats.mjs",
+    "test:hide": "node tests/hide.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

@@ -208,10 +208,10 @@ export class Animals {
       ? wantIn
       : fieldId === 'ember'
         ? [
-            ['lion', 9],
-            ['bear', 7],
-            ['gator', 8],
-            ['shark', 5],
+            ['lion', 13],
+            ['bear', 10],
+            ['gator', 11],
+            ['shark', 6],
           ]
         : [
             ['lion', 2],
@@ -391,7 +391,7 @@ export class Animals {
   /** Safe from animals: standing well above the ground (towers, roofs, raised floors) or under a roof. */
   private sheltered(p: THREE.Vector3) {
     const g = this.ground(p.x, p.z);
-    for (const c of this.world.colliders) {
+    for (const c of this.world.near(p.x, p.z, 2)) {
       if (c.max.x - c.min.x > 30 || c.max.z - c.min.z > 30) continue;
       if (p.x < c.min.x - 0.3 || p.x > c.max.x + 0.3 || p.z < c.min.z - 0.3 || p.z > c.max.z + 0.3) continue;
       // standing on something raised (a tower deck, a roof, a raised floor) — jumping doesn't count
@@ -404,7 +404,7 @@ export class Animals {
 
   private blocked(x: number, z: number, a: Animal) {
     const y = a.pos.y + 0.5;
-    for (const c of this.world.colliders) {
+    for (const c of this.world.near(x, z, 2)) {
       if (c.max.x - c.min.x > 50 || c.max.z - c.min.z > 50) continue;
       if (x > c.min.x - 0.4 && x < c.max.x + 0.4 && z > c.min.z - 0.4 && z < c.max.z + 0.4 && y > c.min.y && y < c.max.y) return true;
     }

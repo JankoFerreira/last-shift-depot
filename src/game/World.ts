@@ -41,6 +41,8 @@ export class World {
   def: ArenaDef;
   half: number;
   colliders: Collider[] = [];
+  /** climbable trees (battle maps): trunk base, scale and crown kind */
+  trees: { x: number; y: number; z: number; s: number; kind: 'leaf' | 'pine' }[] = [];
   gates: Gate[] = [];
   playerStart: THREE.Vector3;
   playerYaw: number;
@@ -89,6 +91,44 @@ export class World {
 
   /** Ground height (terrain on battle fields, otherwise flat at 0). */
   heightAt = (x: number, z: number) => (this.def.terrain ? this.def.terrain.height(x, z) : 0);
+
+  // ---------------------------------------------------------------- collider grid
+  // Big maps have thousands of tree and rock colliders; checking them all every frame is slow.
+  private grid = new Map<number, Collider[]>();
+  private gridBig: Collider[] = [];
+  private gridN = -1;
+  private static readonly CELL = 16;
+  private buildGrid() {
+    const C = World.CELL;
+    this.grid.clear();
+    this.gridBig = [];
+    for (const c of this.colliders) {
+      if (c.max.x - c.min.x > C * 3 || c.max.z - c.min.z > C * 3) {
+        this.gridBig.push(c);
+        continue;
+      }
+      for (let i = Math.floor(c.min.x / C); i <= Math.floor(c.max.x / C); i++)
+        for (let j = Math.floor(c.min.z / C); j <= Math.floor(c.max.z / C); j++) {
+          const key = (i + 4096) * 8192 + (j + 4096);
+          let list = this.grid.get(key);
+          if (!list) this.grid.set(key, (list = []));
+          list.push(c);
+        }
+    }
+    this.gridN = this.colliders.length;
+  }
+  /** Colliders that might touch the square around (x, z) (may include a few extra, and duplicates). */
+  near(x: number, z: number, r: number): Collider[] {
+    if (this.gridN !== this.colliders.length) this.buildGrid();
+    const C = World.CELL;
+    const out = this.gridBig.slice();
+    for (let i = Math.floor((x - r) / C); i <= Math.floor((x + r) / C); i++)
+      for (let j = Math.floor((z - r) / C); j <= Math.floor((z + r) / C); j++) {
+        const list = this.grid.get((i + 4096) * 8192 + (j + 4096));
+        if (list) for (const c of list) out.push(c);
+      }
+    return out;
+  }
 
   /** Distance along a normalized ray to the ground, or -1 if it doesn't reach within maxT. */
   rayGround(o: THREE.Vector3, d: THREE.Vector3, maxT: number) {

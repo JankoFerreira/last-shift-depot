@@ -166,7 +166,31 @@ function cactusGeometry() {
 }
 
 // ---------------------------------------------------------------- the recipe
-function make(b: Biome): FieldDef {
+/** How much bigger the maps are than they were designed (Dec 2026: "much bigger"). */
+export const BIOME_SCALE = 1.6;
+const K = BIOME_SCALE;
+/** a design coordinate in the scaled world */
+const k = (n: number) => n * K;
+
+/** Spread a biome out by K: the land, sites and loot move apart, buildings stay their size. */
+function scaleBiome(b: Biome): Biome {
+  return {
+    ...b,
+    half: b.half * K,
+    height: (x, z) => b.height(x / K, z / K),
+    color: (x, z, h, slope, c) => b.color(x / K, z / K, h, slope * K, c),
+    trees: b.trees.map((t) => ({ ...t, clusters: Math.round(t.clusters * K * K), singles: Math.round(t.singles * K * K), ok: t.ok ? (x, z, h) => t.ok!(x / K, z / K, h) : undefined })),
+    rocks: { ...b.rocks, count: Math.round(b.rocks.count * K * K) },
+    sites: b.sites.map((st) => ({ ...st, x: st.x * K, z: st.z * K })),
+    centre: b.centre.clone().multiplyScalar(K),
+    animals: b.animals.map(([a, n]) => [a, Math.round(n * K)] as [AnimalKind, number]),
+    dry: (x, z, h) => b.dry(x / K, z / K, h),
+    extraLoot: b.extraLoot.map(([kind, w, x, z, r]) => [kind, w, x * K, z * K, r] as Biome['extraLoot'][number]),
+  };
+}
+
+function make(design: Biome): FieldDef {
+  const b = scaleBiome(design);
   // level the ground under every building and the centre
   const flats = [{ x: b.centre.x, z: b.centre.y, r: 22 }, ...b.sites.map((s) => ({ x: s.x, z: s.z, r: Math.max(s.sx ?? 6, s.sz ?? 6) * 0.75 + 2 }))];
   const flatH = flats.map((f) => b.height(f.x, f.z));
@@ -181,7 +205,7 @@ function make(b: Biome): FieldDef {
     h += smoothstep(b.half - 20, b.half - 3, de) * 24;
     return h;
   };
-  const terrain = new Terrain(b.half, 2, heightFn);
+  const terrain = new Terrain(b.half, b.half > 300 ? 2.5 : 2, heightFn);
   const g = terrain.height;
   const nearSite = (x: number, z: number, pad: number) => flats.some((f) => Math.hypot(x - f.x, z - f.z) < f.r + pad);
   const flat = (x: number, z: number) => terrain.normal(x, z).y > 0.85;
@@ -270,6 +294,7 @@ function make(b: Biome): FieldDef {
         m4.compose(v(x, h - 0.2, z), quat, v(sc, sc * (0.9 + r() * 0.4), sc));
         if (tr.kind !== 'cactus') trunks.push(m4.clone());
         if (tr.kind !== 'dead') crowns.push(m4.clone());
+        if (tr.kind === 'leaf' || tr.kind === 'pine' || tr.kind === 'snowpine') w.trees.push({ x, y: h - 0.2, z, s: sc, kind: tr.kind === 'leaf' ? 'leaf' : 'pine' });
         const rad = (tr.kind === 'cactus' ? 0.4 : 0.3) * sc;
         w.colliders.push(makeBox(x - rad, h - 1, z - rad, x + rad, h + (tr.kind === 'cactus' ? 4 : 6) * sc, z + rad));
       };
@@ -348,7 +373,7 @@ function make(b: Biome): FieldDef {
   const spawns: THREE.Vector3[] = [];
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    for (let rr = b.half * 0.45; rr < b.half * 0.85; rr += 4) {
+    for (let rr = b.half * 0.35; rr < b.half * 0.75; rr += 4) {
       const x = b.centre.x + Math.cos(a) * rr;
       const z = b.centre.y + Math.sin(a) * rr;
       if (ok(x, z) && !nearSite(x, z, 1)) {
@@ -445,7 +470,7 @@ export function canyonField(): FieldDef {
     name: 'Dust Canyon',
     subtitle: 'Red mesas, a dry riverbed and an oasis',
     blurb: 'Desert mesas you can climb, a winding dry riverbed, an oasis, cacti and a ghost mine camp.',
-    size: 'Large · 440 m',
+    size: 'Huge · 700 m',
     half: 220,
     seed: 811,
     height: (x, z) => {
@@ -502,10 +527,10 @@ export function canyonField(): FieldDef {
       w.crate(16, 8, 1, g(16, 8));
     },
     props: (w, g) => {
-      wreck(w, -90, canyonRiver(-90) + 3, 1.2, 0x5a6e7a, g);
-      wreck(w, 70, canyonRiver(70) - 4, 2.6, 0xa08a5a, g);
-      w.barrel(-66, -44, 0x8a1c14);
-      w.barrel(56, -66, 0x8a1c14);
+      wreck(w, k(-90), k(canyonRiver(-90) + 3), 1.2, 0x5a6e7a, g);
+      wreck(w, k(70), k(canyonRiver(70) - 4), 2.6, 0xa08a5a, g);
+      w.barrel(k(-66), k(-44), 0x8a1c14);
+      w.barrel(k(56), k(-66), 0x8a1c14);
       w.barrel(6, 18, 0x8a1c14);
     },
     particles: 'dust',
@@ -533,7 +558,7 @@ export function frostField(): FieldDef {
     name: 'Frostpeak',
     subtitle: 'A snowed-in valley with a frozen lake and a radar station',
     blurb: 'Snowfall, pine forests, a frozen lake you can run across, log cabins and a radar station in the middle.',
-    size: 'Large · 460 m',
+    size: 'Huge · 740 m',
     half: 230,
     seed: 913,
     height: (x, z) => {
@@ -594,8 +619,8 @@ export function frostField(): FieldDef {
       w.crate(-12, 10, 1, g(-12, 10));
     },
     props: (w) => {
-      w.barrel(64, -46, 0x8a1c14);
-      w.barrel(-46, -84, 0x1f5fa8);
+      w.barrel(k(64), k(-46), 0x8a1c14);
+      w.barrel(k(-46), k(-84), 0x1f5fa8);
     },
     particles: 'snow',
     animals: [['bear', 9]],
@@ -616,10 +641,10 @@ export function townField(): FieldDef {
   const sites: Site[] = [];
   // two streets of houses around the square
   const colors = ['#9a8a74', '#7a8a8e', '#a07a5a', '#8e8a70', '#6e7a68', '#9a7064'];
-  let k = 0;
+  let ci = 0;
   for (const z of [-26, 26])
-    for (const x of [-48, -32, -16, 16, 32, 48]) sites.push({ kind: 'house', x, z: z + (x % 3) * 0.5, sx: 8, sz: 7, color: colors[k++ % colors.length] });
-  for (const x of [-26, 26]) for (const z of [-60, 60]) sites.push({ kind: 'house', x, z, sx: 7, sz: 8, color: colors[k++ % colors.length] });
+    for (const x of [-48, -32, -16, 16, 32, 48]) sites.push({ kind: 'house', x, z: z + (x % 3) * 0.5, sx: 8, sz: 7, color: colors[ci++ % colors.length] });
+  for (const x of [-26, 26]) for (const z of [-60, 60]) sites.push({ kind: 'house', x, z, sx: 7, sz: 8, color: colors[ci++ % colors.length] });
   sites.push({ kind: 'church', x: 0, z: -58 });
   sites.push({ kind: 'watertower', x: 70, z: 0 });
   sites.push({ kind: 'barn', x: -110, z: 70, sx: 12, sz: 9 });
@@ -633,7 +658,7 @@ export function townField(): FieldDef {
     name: 'Ghost Town',
     subtitle: 'An abandoned town on the river',
     blurb: 'Streets of empty houses, a church with a bell tower, a water tower, farms and a river with a bridge. Close-quarters fights.',
-    size: 'Medium · 360 m',
+    size: 'Large · 580 m',
     half: 180,
     seed: 517,
     height: (x, z) => {
@@ -674,21 +699,26 @@ export function townField(): FieldDef {
     props: (w, g) => {
       // a bridge over the river on the main road
       const zc = 0;
-      const xr = townRiver(zc);
+      const xr = k(townRiver(zc));
       const y = 0.9;
-      w.box([xr - 18, y - 0.25, zc - 2.4], [xr + 18, y, zc + 2.4], w.mats.wood);
-      for (const s of [-1, 1]) w.box([xr - 18, y, zc + s * 2.4 - 0.08], [xr + 18, y + 1, zc + s * 2.4 + 0.08], w.mats.wood);
-      for (let i = -2; i <= 2; i++) w.box([xr + i * 7 - 0.3, -2, zc - 2.2], [xr + i * 7 + 0.3, y - 0.25, zc + 2.2], w.mats.wood);
+      const L = 18 * K;
+      w.box([xr - L, y - 0.25, zc - 2.4], [xr + L, y, zc + 2.4], w.mats.wood);
+      for (const s of [-1, 1]) w.box([xr - L, y, zc + s * 2.4 - 0.08], [xr + L, y + 1, zc + s * 2.4 + 0.08], w.mats.wood);
+      for (let i = -3; i <= 3; i++) w.box([xr + i * 7 - 0.3, -2, zc - 2.2], [xr + i * 7 + 0.3, y - 0.25, zc + 2.2], w.mats.wood);
       // abandoned cars along the streets
-      wreck(w, -40, 5, 1.6, 0x8a8a7a, g);
-      wreck(w, 34, -6, 1.4, 0x2a3a2a, g);
-      wreck(w, 4, 40, 0.1, 0x6a5a3a, g);
-      wreck(w, -3, -36, 3.1, 0x5a2a3a, g);
+      wreck(w, k(-40), 5, 1.6, 0x8a8a7a, g);
+      wreck(w, k(34), -6, 1.4, 0x2a3a2a, g);
+      wreck(w, 4, k(40), 0.1, 0x6a5a3a, g);
+      wreck(w, -3, k(-36), 3.1, 0x5a2a3a, g);
       // fences round the barns
-      for (let i = 0; i < 14; i++) w.box([-130 + i * 3, g(-130 + i * 3, 52), 51.9], [-127.2 + i * 3, g(-130 + i * 3, 52) + 1.1, 52.1], w.mats.wood, false);
-      w.barrel(72, 4, 0x8a1c14);
-      w.barrel(-106, 76, 0x8a1c14);
-      w.barrel(2, -50, 0x1f5fa8);
+      for (let i = 0; i < 14; i++) {
+        const fx = k(-130) + i * 3;
+        const fz = k(52);
+        w.box([fx, g(fx, fz), fz - 0.1], [fx + 2.8, g(fx, fz) + 1.1, fz + 0.1], w.mats.wood, false);
+      }
+      w.barrel(k(72), 4, 0x8a1c14);
+      w.barrel(k(-106), k(76), 0x8a1c14);
+      w.barrel(2, k(-50), 0x1f5fa8);
     },
     animals: [
       ['lion', 3],

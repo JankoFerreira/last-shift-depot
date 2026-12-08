@@ -346,3 +346,9 @@ Counted on the server in room games (battles and co-op missions), so nobody can 
 - **STATS** on the main menu: career (wins, kills, deaths, K/D, accuracy, headshots, headshot kills, best streak, longest kill, damage, robots, animals, coins won), **Rivals** (who you've killed most, who's killed you most, head to head, with a side-by-side compare), **Weapons** (kills, accuracy and headshots per gun) and a **Leaderboard** you can sort.
 - Hold **Tab** in a match for the live scoreboard; the end-of-battle screen shows it too.
 - The game sends shots and hits every 10 s (and on kills and deaths); the victim reports who killed them. The server caps each batch (`STAT_CAPS` in `src/game/stats.ts`). `npm run test:stats` checks it all.
+
+## Bigger maps, camouflage and hiding
+
+- Battle maps are much bigger: Ember Island 800 m, Frostpeak 736 m, Dust Canyon 704 m, Ghost Town 576 m (the farm stays small for quick games), with more trees, rocks and animals. Colliders are looked up through a grid (`World.near`), so the extra trees don't slow movement down.
+- In battles every suit wears the map's camouflage (bought skins are toned towards it), visors barely glow, and name tags only show within 20 m and never on someone hiding.
+- **H** next to a tree climbs it; **hold H** on open ground for 3 s to dig a foxhole and duck into it (eyes just above the grass); **H** next to any foxhole gets in. **H** or **Space** gets out. Foxholes stay for the map and anyone can use them. Animals can't find hidden players and the free radar sweep doesn't show them (a paid UAV scan does). You can shoot from both. `npm run test:hide` checks it all.

@@ -1,6 +1,25 @@
 import * as THREE from 'three';
 import { buildOperatorModel, OperatorParts } from './OperatorModel';
-import { patternTexture, paintWeapon, shade } from './skins';
+import { patternTexture, paintWeapon, shade, type SkinColors } from './skins';
+
+// ---------------------------------------------------------------- battle camouflage
+/** Suits blend into each battle map: the default suit wears the map's camo, bought skins are toned towards it. */
+const FIELD_CAMO: Record<string, SkinColors> = {
+  ember: { armor: 0x4f5a36, visor: 0x6a7a4a, pattern: 'camo', palette: [0x5e6a3e, 0x3a4428, 0x262a1c] },
+  canyon: { armor: 0xa88b62, visor: 0x8a6a48, pattern: 'camo', palette: [0xb89a6e, 0x8a6a48, 0x5e4630] },
+  frost: { armor: 0xc4cad0, visor: 0x9aa2aa, pattern: 'splinter', palette: [0xe2e6ea, 0x9aa2aa, 0x6a727a] },
+  town: { armor: 0x77704f, visor: 0x6a6448, pattern: 'multicam', palette: [0x8a8060, 0x5e5640, 0x3a3628] },
+  farm: { armor: 0x4a5232, visor: 0x5a6440, pattern: 'camo', palette: [0x56603a, 0x363e24, 0x22261a] },
+};
+/** How far bought skins are pulled towards the map's colours in a battle. */
+const SKIN_BLEND = 0.35;
+/** Name tags over enemies only show within this range in battles (and never on hidden players). */
+export const TAG_RANGE = 20;
+let battleField = '';
+/** Set by the battle when a map loads ('' when it ends). */
+export function setBattleCamo(fieldId: string) {
+  battleField = fieldId;
+}
 import { STORE_BY_ID } from './store';
 import type { Target } from './Enemies';
 import { MODEL_BUILDERS, type WeaponId } from './weapons';
@@ -28,6 +47,7 @@ export interface PState {
   vh?: [string, number, number, number, number, number, number, number]; // vehicle: kind, x, y, z, yaw, pitch, roll, driving
   dr?: [number, number, number]; // attack drone
   em?: string; // dancing
+  hd?: 'h' | 't'; // hiding: in a foxhole or up a tree
   av?: string; // vest: k kevlar, p plate carrier, j juggernaut
   ar?: number; // armour left, 0..1
   hm?: string; // helmet still on: b ballistic, t titan
@@ -69,9 +89,12 @@ export class RemotePlayer {
 
   skin = '';
   /** Store skins: armour and visor colours (others see what you bought). */
+  private camoField = '';
   applySkin(id: string) {
     this.skin = id;
-    const c = id ? STORE_BY_ID[id]?.colors : undefined;
+    this.camoField = battleField;
+    const camo = battleField ? FIELD_CAMO[battleField] : undefined;
+    const c = id ? STORE_BY_ID[id]?.colors : camo;
     this.animated = !!c?.animated;
     const P = this.parts;
     const tex = patternTexture(c);
@@ -87,7 +110,24 @@ export class RemotePlayer {
     const visor = c ? c.visor : this.color;
     P.visor.emissive.setHex(visor);
     P.core.emissive.setHex(visor);
+    if (camo) {
+      // bought skins keep their look but take on the map's colours; glows go dim
+      if (id) {
+        const tone = new THREE.Color(camo.armor);
+        P.suit.color.lerp(tone, SKIN_BLEND);
+        P.armor.color.lerp(tone, SKIN_BLEND);
+        P.armor.metalness = Math.min(P.armor.metalness, 0.4);
+        P.armor.roughness = Math.max(P.armor.roughness, 0.5);
+      }
+      P.core.emissiveIntensity = 0.3;
+      P.team.emissiveIntensity = 0.2;
+    } else {
+      P.core.emissiveIntensity = 3;
+      P.team.emissiveIntensity = 1.6;
+    }
   }
+  /** hiding in a foxhole or up a tree (from their state) */
+  hiding: '' | 'h' | 't' = '';
 
   /** armour left 0..1 (shooters get a blue hitmarker while it's up) */
   armorFrac = 0;
@@ -244,6 +284,7 @@ export class RemotePlayer {
     if ((s.sk ?? '') !== this.skin) this.applySkin(s.sk ?? '');
     this.showGun(s.w, s.gs ?? '', s.gc ?? 0);
     this.setGear(s);
+    this.hiding = s.hd ?? '';
     this.veh = s.vh;
     if ((s.em ?? '') !== this.emote) {
       this.emote = s.em ?? '';
@@ -259,7 +300,8 @@ export class RemotePlayer {
     this.last = performance.now();
   }
 
-  update(dt: number, time: number) {
+  update(dt: number, time: number, cam?: THREE.Vector3) {
+    if (this.camoField !== battleField) this.applySkin(this.skin);
     const before = this.pos.clone();
     if (this.pos.lengthSq() === 0) this.pos.copy(this.netPos);
     this.pos.lerp(this.netPos, Math.min(1, dt * 14));
@@ -309,9 +351,11 @@ export class RemotePlayer {
       P.visor.emissive.setHSL((h + 0.25) % 1, 1, 0.55);
     }
     this.group.visible = this.alive && !this.hidden;
-    // in battle, name tags don't show through walls
+    // in battle, name tags don't show through walls, only show up close, and never give away a hider
     (this.tag.material as THREE.SpriteMaterial).depthTest = this.battle;
-    P.visor.emissiveIntensity = this.interact ? 4 + Math.sin(time * 20) * 2 : 4;
+    this.tag.visible = !this.battle || (!this.hiding && !!cam && cam.distanceTo(this.pos) < TAG_RANGE);
+    const glow = battleField && !this.animated ? 0.45 : 4;
+    P.visor.emissiveIntensity = this.interact ? glow + Math.sin(time * 20) * glow * 0.5 : glow;
   }
 
   /** Ray against the body (a few spheres). Returns distance and whether it hit the head. */

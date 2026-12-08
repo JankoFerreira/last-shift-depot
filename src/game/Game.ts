@@ -570,7 +570,7 @@ export class Game {
       }
       return;
     }
-    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend', 'placed', 'trap', 'ani', 'ahit', 'abite', 'adead', 'trs', 'dig', 'trdug', 'bcrack', 'bmap', 'adreq', 'adrop', 'mortar', 'dshot'].includes(d.t)) {
+    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend', 'placed', 'trap', 'ani', 'ahit', 'abite', 'adead', 'trs', 'dig', 'trdug', 'hole', 'bcrack', 'bmap', 'adreq', 'adrop', 'mortar', 'dshot'].includes(d.t)) {
       this.battle.onNet(from, d);
       return;
     }
@@ -2025,6 +2025,7 @@ export class Game {
       vh: this.battle?.vehicles.net(),
       dr: this.battle?.calls.dronePos(),
       em: this.battle?.emote ? this.battle.emote.kind : undefined,
+      hd: this.battle?.hiding.code,
       av: this.vest?.code,
       ar: this.armorS.armor > 0 ? +(this.armorS.armor / this.armorMax).toFixed(2) : undefined,
       hm: this.armorS.helm > 0 ? this.helmet?.code : undefined,
@@ -2115,12 +2116,12 @@ export class Game {
       vm.wantAds = false;
       this.player.speedMul = 1;
       this.player.look(inp);
-      this.player.update(dt, inp, this.world.colliders, inp.crouchHeld);
+      this.player.update(dt, inp, this.world.near(this.player.pos.x, this.player.pos.z, 20), inp.crouchHeld);
     }
     this.vm.scene.visible = !this.dead;
     if (frozen && !this.dead && this.state === 'playing') {
       this.player.look(inp);
-      this.player.update(dt, this.idleInput, this.world.colliders, false);
+      this.player.update(dt, this.idleInput, this.world.near(this.player.pos.x, this.player.pos.z, 20), false);
     }
     if (this.upMsgT > 0 && (this.upMsgT -= dt) <= 0) this.upMsg = '';
     if (this.armorCd > 0) this.armorCd -= dt;
@@ -2132,7 +2133,9 @@ export class Game {
     this.upHintT = Math.max(0, this.upHintT - dt);
     const bt = this.battle;
     const menuKeys = canAct && (this.handleUpgradeKeys() || (!!bt && !this.upMenu && bt.calls.handleKeys(inp)));
-    if (canAct && bt && bt.phase === 'fight') {
+    // foxholes and trees: while hiding (or digging / climbing) you don't walk
+    const hiding = !!bt && bt.phase === 'fight' && bt.hiding.update(dt, canAct && !menuKeys);
+    if (canAct && bt && bt.phase === 'fight' && !hiding) {
       if (inp.pressed.has('KeyV')) {
         const m = bt.vehicles.toggle();
         if (m) this.upNote(m);
@@ -2162,12 +2165,14 @@ export class Game {
       this.player.look(inp);
       this.player.sensitivity = sens;
       if (bt?.vehicles.driving) bt.vehicles.drive(dt, inp);
-      else this.player.update(dt, inp, this.world.colliders, inp.crouchHeld);
+      else if (hiding) {
+        /* the hiding code holds you in place */
+      } else this.player.update(dt, inp, this.world.near(this.player.pos.x, this.player.pos.z, 20), inp.crouchHeld);
       if (inp.reloadPressed && vm.startReload()) this.emit(true);
       this.fire(inp.firePressed, inp.fireHeld);
-    } else if (!this.dead && !frozen && !building) {
+    } else if (!this.dead && !frozen && !building && !hiding) {
       vm.wantAds = false;
-      this.player.update(dt, this.idleInput, this.world.colliders, false);
+      this.player.update(dt, this.idleInput, this.world.near(this.player.pos.x, this.player.pos.z, 20), false);
     }
     if (this.throwPending > 0) {
       this.throwPending -= dt;
@@ -2227,7 +2232,7 @@ export class Game {
       }
     }
 
-    for (const r of this.remotes.values()) r.update(dt, this.time);
+    for (const r of this.remotes.values()) r.update(dt, this.time, this.camera.position);
 
     if (b) {
       // battle: no enemy waves in the daytime (night raiders arrive in a later update)
