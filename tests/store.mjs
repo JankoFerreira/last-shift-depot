@@ -32,7 +32,7 @@ try {
   check('Signed out, the menu offers SIGN IN / CREATE PROFILE', (await A.locator('[data-testid=open-login-top]').count()) === 1);
   await signUp(A, NAME);
   check('A new profile starts with 3,000 coins', (await coins(A)) === 3000);
-  check('The coin balance shows on the menu', /100/.test(await A.locator('[data-testid=coins-top]').innerText()));
+  check('The coin balance shows on the menu', /3[\s,.\u00a0\u202f]?000/.test(await A.locator('[data-testid=coins-top]').innerText()));
 
   // ---------------------------------------------------------------- store
   await A.click('[data-testid=open-store]');
