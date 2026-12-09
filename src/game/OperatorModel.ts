@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Parts } from './Robots';
+import { patternTexture, shade, type SkinColors } from './skins';
 
 export interface OperatorParts extends Parts {
   elbowL: THREE.Group;
@@ -156,4 +157,21 @@ export function buildOperatorModel(root: THREE.Group, armorColor: number, teamCo
   gun.add(muzzle);
 
   return { hips, torso, head, legL: l.L, legR: r.L, kneeL: l.K, kneeR: r.K, armL: al.A, armR: ar.A, elbowL: al.E, elbowR: ar.E, gun, muzzle, armor, visor, core, suit, team, pack };
+}
+
+/** Paint an operator with a store skin (null = factory olive). Shared by remote players and the store preview. */
+export function paintOperator(P: OperatorParts, c: SkinColors | null | undefined, teamColor: number) {
+  const tex = patternTexture(c);
+  const metal = c?.pattern === 'metal';
+  // the suit carries the camo; armour plates get the same pattern a shade darker
+  P.suit.map = tex;
+  P.suit.color.setHex(tex ? 0xffffff : c ? shade(c.armor, 0.85) : 0x4a5236);
+  P.armor.map = metal ? null : tex;
+  P.armor.color.setHex(metal ? c!.armor : tex ? 0xd8d8d8 : c ? c.armor : 0x5d6743);
+  P.armor.metalness = metal ? 0.95 : 0.25;
+  P.armor.roughness = metal ? 0.2 : 0.55;
+  P.suit.needsUpdate = P.armor.needsUpdate = true;
+  const visor = c ? c.visor : teamColor;
+  P.visor.emissive.setHex(visor);
+  P.core.emissive.setHex(visor);
 }

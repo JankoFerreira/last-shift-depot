@@ -30,6 +30,7 @@ import { COS_BY_ID, MASTERY_CAMOS, MASTERY_GUNS, MASTERY_LEVELS } from './extras
 import { PREMIUM_SWAP_PRICE, STORE_BY_ID, UPGRADES, UpgradeId } from './store';
 import { StatBatch, type ScoreRow } from './stats';
 import { AMMO, SPLASH_R, SPLASH_SHARE, type AmmoId } from './ammo';
+import { gfxTime } from './battle/gfx';
 import { ARMOR_REFILL_PRICE, BARE_ARMOR, HELMETS, VESTS, armorHit, type ArmorState, type HelmetId, type VestId } from './armor';
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'intermission' | 'victory' | 'gameover';
@@ -163,9 +164,9 @@ const fromV3 = (a: V3) => new THREE.Vector3(a[0], a[1], a[2]);
 
 // subtle film look: vignette, grain and a touch of chromatic aberration
 const FilmShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uOverdrive: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uOverdrive: { value: 0 }, uVivid: { value: 0.35 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime; uniform float uOverdrive; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime; uniform float uOverdrive; uniform float uVivid; varying vec2 vUv;
     float rand(vec2 c){ return fract(sin(dot(c, vec2(12.9898,78.233))) * 43758.5453); }
     void main(){
       vec2 d = vUv - 0.5;
@@ -175,6 +176,11 @@ const FilmShader = {
       col.r = texture2D(tDiffuse, vUv + d*ca).r;
       col.g = texture2D(tDiffuse, vUv).g;
       col.b = texture2D(tDiffuse, vUv - d*ca).b;
+      // colour grade: livelier colour, a little more contrast, warm highlights and cool shadows
+      float lum = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(lum), col, 1.0 + 0.24 * uVivid);
+      col = (col - 0.5) * (1.0 + 0.1 * uVivid) + 0.5;
+      col += uVivid * (vec3(0.025, 0.012, -0.012) * lum + vec3(-0.008, 0.0, 0.018) * (1.0 - lum));
       col *= 1.0 - r2*0.9;
       col += (rand(vUv*vec2(1280.0,720.0) + uTime) - 0.5) * 0.035;
       col = mix(col, col*vec3(1.15,0.95,0.6), uOverdrive*0.35);
@@ -306,6 +312,7 @@ export class Game {
     }
     if (this.testMode) settings.quality = 'medium';
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.info.autoReset = false;
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -328,7 +335,10 @@ export class Game {
     vmPass.clear = false;
     vmPass.clearDepth = true;
     this.composer.addPass(vmPass);
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(container.clientWidth, container.clientHeight), 0.45, 0.45, 0.9);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(container.clientWidth / 2, container.clientHeight / 2), 0.45, 0.45, 0.9);
+    // bloom is a soft glow: half resolution looks the same and costs a quarter of the work
+    const bloomSize = this.bloomPass.setSize.bind(this.bloomPass);
+    this.bloomPass.setSize = (w: number, h: number) => bloomSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
     this.filmPass = new ShaderPass(FilmShader);
@@ -2126,18 +2136,57 @@ export class Game {
       dt *= 0.35;
     }
     this.time += dt;
+    gfxTime.value = this.time;
     const live = this.state === 'playing' || (this.coop && this.state === 'paused');
+    const t0 = performance.now();
     if (live) this.update(dt);
     else if (this.state === 'menu') this.menuCamera();
+    const t1 = performance.now();
     if (this.state !== 'paused' || this.coop) {
       this.world.update(dt, this.time, this.camera.position, this.medkitActive, this.ammoActive);
       this.effects.update(dt);
       this.objectives.updateVisuals(this.time, this.camera);
     }
+    const t2 = performance.now();
+    this.renderer.info.reset();
+    this.renderFrame();
+    const t3 = performance.now();
+    // frame timings (smoothed), for the FPS counter and performance checks
+    const P = this.perf;
+    const k = 0.1;
+    P.update += (t1 - t0 - P.update) * k;
+    P.world += (t2 - t1 - P.world) * k;
+    P.render += (t3 - t2 - P.render) * k;
+    P.frame += (Math.min(250, t3 - this.lastFrameAt) - P.frame) * k;
+    this.lastFrameAt = t3;
+    P.calls = this.renderer.info.render.calls;
+    P.tris = this.renderer.info.render.triangles;
+  };
+
+  /** smoothed per-frame costs in ms, draw calls and triangles */
+  perf = { update: 0, world: 0, render: 0, frame: 16, calls: 0, tris: 0 };
+  private lastFrameAt = performance.now();
+
+  /** Draw the frame: straight to the screen on Low (no effects), through the effects chain otherwise. */
+  private renderFrame() {
+    if (!QUALITY[settings.quality].post && !QUALITY[settings.quality].bloom) {
+      const r = this.renderer;
+      r.autoClear = true;
+      r.render(this.scene, this.camera);
+      if (this.vm.scene.visible) {
+        r.autoClear = false;
+        r.clearDepth();
+        r.render(this.vm.scene, this.vm.camera);
+        r.autoClear = true;
+      }
+      return;
+    }
     (this.filmPass.uniforms.uTime as { value: number }).value = this.time % 100;
     (this.filmPass.uniforms.uOverdrive as { value: number }).value = this.overdriveT > 0 ? Math.min(1, this.overdriveT) : 0;
+    // bright daytime battle maps get the full colour grade; the night missions stay moody
+    (this.filmPass.uniforms.uVivid as { value: number }).value = this.battle && this.battle.field.id !== 'farm' ? 1 : 0.35;
     this.composer.render();
-  };
+  }
 
   private menuCamera() {
     const t = this.time * 0.06;

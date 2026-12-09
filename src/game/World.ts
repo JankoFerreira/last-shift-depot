@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { daylightEnvironment } from './battle/gfx';
 import { Collider, makeBox } from './physics';
 import * as T from './textures';
 import type { ArenaDef, Side } from './arenas';
@@ -184,6 +185,15 @@ export class World {
   // ---------- environment reflection map (for wet surfaces) ----------
   private buildEnvironment(renderer: THREE.WebGLRenderer) {
     const p = this.def.palette;
+    if (p.daylight) {
+      // daytime battle maps: shaded sides pick up sky blue, shiny things reflect the sky and sun
+      const d = p.daylight;
+      const rt = daylightEnvironment(renderer, d.zenith, d.horizon, d.ground, d.sun, d.dir);
+      this.scene.environment = rt.texture;
+      this.scene.environmentIntensity = QUALITY[settings.quality].post ? 0.75 : 0.6;
+      this.disposables.push(rt);
+      return;
+    }
     const envScene = new THREE.Scene();
     envScene.background = new THREE.Color(0x05070b);
     envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ color: p.envSky, side: THREE.BackSide })));

@@ -162,7 +162,7 @@ function emberField(): FieldDef {
     name: 'Ember Island',
     subtitle: 'River, lake island, two mountains and a live volcano',
     half: HALF,
-    palette: { bg: 0x9cb0bf, fog: 0x9cb0bf, fogDensity: 0.0022, hemiSky: 0xffffff, hemiGround: 0x444444, hemiIntensity: 0.1, envSky: 0x8fa8c0, lamp: 0xfff1d8, ground: 0x777777, rain: false },
+    palette: { bg: 0x9cb0bf, fog: 0x9cb0bf, fogDensity: 0.0022, hemiSky: 0xffffff, hemiGround: 0x444444, hemiIntensity: 0.1, envSky: 0x8fa8c0, lamp: 0xfff1d8, ground: 0x777777, rain: false, daylight: { zenith: 0x4f86c6, horizon: 0xb8cad8, ground: 0x4a5030, sun: 0xfff1d8, dir: new THREE.Vector3(0.55, 0.75, 0.37) } },
     sides: { north: 'none', east: 'none', south: 'none', west: 'none' },
     gates: [],
     playerStart: spawns[0].clone(),

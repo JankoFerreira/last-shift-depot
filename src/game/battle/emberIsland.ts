@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addChunked, addRipples, addWind } from './gfx';
 import { Terrain, fbm, rng, smoothstep } from './terrain';
 import type { World } from '../World';
 import { makeBox } from '../physics';
@@ -264,17 +265,34 @@ export function watchtower(w: World, x: number, z: number, ground: (x: number, z
   return top;
 }
 
+const rockBatches = new WeakMap<World, Map<THREE.Material, THREE.Matrix4[]>>();
+let unitRock: THREE.IcosahedronGeometry | null = null;
+/**
+ * A boulder: a squashed, tilted icosahedron with a collider. Rocks are batched per material and drawn
+ * as tiled instances by flushRocks (one draw per map tile instead of one per rock).
+ */
 export function rock(w: World, x: number, z: number, s: number, ground: (x: number, z: number) => number, mat: THREE.Material, r: () => number) {
   const y = ground(x, z);
-  const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 0), mat);
-  m.scale.set(1 + r() * 0.5, 0.6 + r() * 0.4, 1 + r() * 0.5);
-  m.rotation.set(r() * 3, r() * 3, r() * 3);
-  m.position.set(x, y + s * 0.25, z);
-  m.castShadow = m.receiveShadow = true;
-  w.scene.add(m);
-  const hx = s * m.scale.x * 0.7;
-  const hz = s * m.scale.z * 0.7;
-  w.colliders.push(makeBox(x - hx, y - 1, z - hz, x + hx, y + s * m.scale.y * 0.85, z + hz));
+  const sx = 1 + r() * 0.5;
+  const sy = 0.6 + r() * 0.4;
+  const sz = 1 + r() * 0.5;
+  const m4 = new THREE.Matrix4().compose(new THREE.Vector3(x, y + s * 0.25, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 3, r() * 3, r() * 3)), new THREE.Vector3(s * sx, s * sy, s * sz));
+  let batch = rockBatches.get(w);
+  if (!batch) rockBatches.set(w, (batch = new Map()));
+  let list = batch.get(mat);
+  if (!list) batch.set(mat, (list = []));
+  list.push(m4);
+  const hx = s * sx * 0.7;
+  const hz = s * sz * 0.7;
+  w.colliders.push(makeBox(x - hx, y - 1, z - hz, x + hx, y + s * sy * 0.85, z + hz));
+}
+/** Draw every rock placed so far (call once after placing them). */
+export function flushRocks(w: World) {
+  const batch = rockBatches.get(w);
+  if (!batch) return;
+  unitRock ||= new THREE.IcosahedronGeometry(1, 0);
+  for (const [mat, list] of batch) addChunked(w.scene, unitRock, mat, list);
+  rockBatches.delete(w);
 }
 
 // ---------------------------------------------------------------- the crash site
@@ -529,6 +547,7 @@ export function buildEmber(w: World) {
     new THREE.PlaneGeometry(HALF * 2, HALF * 2, 1, 1),
     new THREE.MeshStandardMaterial({ color: 0x2c5866, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.82, envMapIntensity: 1.2 }),
   );
+  addRipples(water.material as THREE.MeshStandardMaterial);
   water.rotation.x = -Math.PI / 2;
   water.position.y = WATER;
   w.scene.add(water);
@@ -729,14 +748,12 @@ export function buildEmber(w: World) {
     place(cx + Math.cos(a) * d, cz + Math.sin(a) * d);
   }
   while (tries++ < 2700) place((r() * 2 - 1) * (HALF - 12), (r() * 2 - 1) * (HALF - 12));
+  // split into map tiles so off-screen trees (and ones outside the shadow box) aren't drawn
   const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[]) => {
-    if (!list.length) return;
-    const im = new THREE.InstancedMesh(geo, mat, list.length);
-    list.forEach((mm, i) => im.setMatrixAt(i, mm));
-    im.castShadow = true;
-    im.receiveShadow = true;
-    w.scene.add(im);
+    if (list.length) addChunked(w.scene, geo, mat, list);
   };
+  addWind(pineMat, 0.022);
+  addWind(leafMat, 0.03, 1.1);
   inst(geos.trunk, bark, trunks);
   inst(geos.pine, pineMat, pines);
   inst(geos.leaf, leafMat, leaves);
@@ -768,6 +785,7 @@ export function buildEmber(w: World) {
     const a = (i / 10) * Math.PI * 2 + 0.3;
     rock(w, Math.cos(a) * 26, Math.sin(a) * 26, 1.6 + r() * 0.8, ground, rockMat, r);
   }
+  flushRocks(w);
 
   // grass tufts near the player are a nice touch but expensive on a map this size: keep them low
   if (q.grass > 0) {
@@ -785,7 +803,8 @@ export function buildEmber(w: World) {
     blade.computeVertexNormals();
     const gm = new THREE.MeshStandardMaterial({ color: 0x4f6a2a, side: THREE.DoubleSide, roughness: 1 });
     const count = Math.min(q.grass, 14000);
-    const im = new THREE.InstancedMesh(blade, gm, count);
+    addWind(gm, 0.16, 1.9);
+    const gl: THREE.Matrix4[] = [];
     let k = 0;
     for (let i = 0; i < count * 3 && k < count; i++) {
       const x = (r() * 2 - 1) * 160;
@@ -794,10 +813,10 @@ export function buildEmber(w: World) {
       if (h < 0.9 || Math.hypot(x, z) < 18 || t.normal(x, z).y < 0.85 || Math.hypot(x - VOLCANO.x, z - VOLCANO.z) < 60) continue;
       quat.setFromAxisAngle(up, r() * Math.PI);
       m4.compose(new THREE.Vector3(x, h, z), quat, new THREE.Vector3(1, 0.6 + r(), 1));
-      im.setMatrixAt(k++, m4);
+      gl.push(m4.clone());
+      k++;
     }
-    im.count = k;
-    w.scene.add(im);
+    addChunked(w.scene, blade, gm, gl, { chunk: 60, cast: false, receive: true });
   }
 }
 

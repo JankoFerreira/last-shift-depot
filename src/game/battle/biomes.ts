@@ -2,6 +2,7 @@
 // vegetation, buildings and props. Dust Canyon (desert mesas), Frostpeak (snowy valley)
 // and Ghost Town (an abandoned town on a river).
 import * as THREE from 'three';
+import { addChunked, addRipples, addWind } from './gfx';
 import type { ArenaDef } from '../arenas';
 import type { World } from '../World';
 import type { WeaponId } from '../weapons';
@@ -11,7 +12,7 @@ import * as T from '../textures';
 import { treeGeometries } from '../outskirts';
 import { QUALITY, settings } from '../settings';
 import { Terrain, fbm, rng, smoothstep } from './terrain';
-import { emberEnv, paintedSky, rock, shack, watchtower } from './emberIsland';
+import { emberEnv, flushRocks, paintedSky, rock, shack, watchtower } from './emberIsland';
 import type { FieldDef, LootKind, LootSpawn } from './fields';
 
 type Site = { kind: 'shack' | 'tower' | 'house' | 'church' | 'watertower' | 'barn'; x: number; z: number; sx?: number; sz?: number; color?: string };
@@ -219,6 +220,7 @@ function make(design: Biome): FieldDef {
     w.scene.add(terrain.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, bumpMap: bump, bumpScale: 2, envMapIntensity: 0.3 }), b.color));
     if (b.water) {
       const water = new THREE.Mesh(new THREE.PlaneGeometry(b.half * 2, b.half * 2), new THREE.MeshStandardMaterial({ color: b.water.color, roughness: 0.08, metalness: 0.2, transparent: true, opacity: b.water.opacity, envMapIntensity: 1.2 }));
+      addRipples(water.material as THREE.MeshStandardMaterial);
       water.rotation.x = -Math.PI / 2;
       water.position.y = b.water.level;
       w.scene.add(water);
@@ -278,6 +280,9 @@ function make(design: Biome): FieldDef {
       dead: new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 1 }),
       cactus: new THREE.MeshStandardMaterial({ color: 0x4f6e3a, roughness: 0.85 }),
     };
+    addWind(mats.pine, 0.022);
+    addWind(mats.snowpine, 0.018);
+    addWind(mats.leaf, 0.03, 1.1);
     const m4 = new THREE.Matrix4();
     const quat = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -309,12 +314,9 @@ function make(design: Biome): FieldDef {
         }
       }
       for (let i = 0; i < tr.singles; i++) place((r() * 2 - 1) * (b.half - 10), (r() * 2 - 1) * (b.half - 10));
+      // map tiles: off-screen trees (and ones outside the shadow box) aren't drawn
       const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[]) => {
-        if (!list.length) return;
-        const im = new THREE.InstancedMesh(geo, mat, list.length);
-        list.forEach((mm, i) => im.setMatrixAt(i, mm));
-        im.castShadow = im.receiveShadow = true;
-        w.scene.add(im);
+        if (list.length) addChunked(w.scene, geo, mat, list);
       };
       if (tr.kind === 'cactus') inst(cactus, mats.cactus, crowns);
       else {
@@ -334,6 +336,7 @@ function make(design: Biome): FieldDef {
       const a = (i / 10) * Math.PI * 2 + 0.3;
       rock(w, b.centre.x + Math.cos(a) * 26, b.centre.y + Math.sin(a) * 26, 1.6 + r() * 0.8, g, rockMat, r);
     }
+    flushRocks(w);
 
     // falling snow or blowing dust around the camera
     if (b.particles) {
@@ -410,7 +413,7 @@ function make(design: Biome): FieldDef {
     name: b.name,
     subtitle: b.subtitle,
     half: b.half,
-    palette: { bg: b.sky.horizon, fog: b.sky.horizon, fogDensity: b.sky.fogDensity, hemiSky: 0xffffff, hemiGround: 0x444444, hemiIntensity: 0.1, envSky: b.sky.zenith, lamp: b.sky.sunColor, ground: 0x777777, rain: false },
+    palette: { bg: b.sky.horizon, fog: b.sky.horizon, fogDensity: b.sky.fogDensity, hemiSky: 0xffffff, hemiGround: 0x444444, hemiIntensity: 0.1, envSky: b.sky.zenith, lamp: b.sky.sunColor, ground: 0x777777, rain: false, daylight: { zenith: b.sky.zenith, horizon: b.sky.horizon, ground: b.sky.hemiGround, sun: b.sky.sunColor, dir: b.sky.sunDir } },
     sides: { north: 'none', east: 'none', south: 'none', west: 'none' },
     gates: [],
     playerStart: spawns[0].clone(),

@@ -42,6 +42,8 @@ export interface ArenaDef {
     lamp: number;
     ground: number;
     rain: boolean;
+    /** daytime maps: a sky reflection (sky, horizon, ground, sun colour, sun direction) instead of the night lamps */
+    daylight?: { zenith: number; horizon: number; ground: number; sun: number; dir: THREE.Vector3 };
   };
   sides: Record<Side, 'fence' | 'wall' | 'none'>;
   gates: { name: string; side: Side; at: number }[];

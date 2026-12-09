@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { rng } from './battle/terrain';
+import { addWind } from './battle/gfx';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { World } from './World';
 import { makeBox } from './physics';
@@ -325,6 +326,7 @@ export function buildOutskirts(w: World) {
   // ---- trees: treeline outside the fence + clusters inside
   const geo = treeGeometries();
   const leafMat = new THREE.MeshStandardMaterial({ color: 0x3b4a22, roughness: 0.95, flatShading: true });
+  addWind(leafMat, 0.03, 1.1);
   const pineMat = new THREE.MeshStandardMaterial({ color: 0x24361e, roughness: 0.95, flatShading: true });
   const barkMat = new THREE.MeshStandardMaterial({ map: T.barkTexture(), roughness: 1 });
   const spots: [number, number, boolean][] = [];

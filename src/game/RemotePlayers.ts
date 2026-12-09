@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { buildOperatorModel, OperatorParts } from './OperatorModel';
-import { patternTexture, paintWeapon, shade, type SkinColors } from './skins';
+import { buildOperatorModel, OperatorParts, paintOperator } from './OperatorModel';
+import { paintWeapon, type SkinColors } from './skins';
 import { TITLES } from './extras';
 
 // ---------------------------------------------------------------- battle camouflage
@@ -101,19 +101,7 @@ export class RemotePlayer {
     const c = id ? STORE_BY_ID[id]?.colors : camo;
     this.animated = !!c?.animated;
     const P = this.parts;
-    const tex = patternTexture(c);
-    const metal = c?.pattern === 'metal';
-    // the suit carries the camo; armour plates get the same pattern a shade darker
-    P.suit.map = tex;
-    P.suit.color.setHex(tex ? 0xffffff : c ? shade(c.armor, 0.85) : 0x4a5236);
-    P.armor.map = metal ? null : tex;
-    P.armor.color.setHex(metal ? c!.armor : tex ? 0xd8d8d8 : c ? c.armor : 0x5d6743);
-    P.armor.metalness = metal ? 0.95 : 0.25;
-    P.armor.roughness = metal ? 0.2 : 0.55;
-    P.suit.needsUpdate = P.armor.needsUpdate = true;
-    const visor = c ? c.visor : this.color;
-    P.visor.emissive.setHex(visor);
-    P.core.emissive.setHex(visor);
+    paintOperator(P, c, this.color);
     if (camo) {
       // bought skins keep their look but take on the map's colours; glows go dim
       if (id) {

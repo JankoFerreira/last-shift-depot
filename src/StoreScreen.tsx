@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type HTMLAttributes } from 'react';
+import { StorePreview, type Look, type PreviewMode } from './StorePreview';
 import { AMMO, AMMO_GUNS, ATT_TIER_KILLS } from './game/ammo';
 import { STORE, StoreItem, Profile } from './game/store';
 import { PRIMARIES, STORE_GUNS, WEAPONS, WeaponId } from './game/weapons';
@@ -6,6 +7,20 @@ import { swatchUrl } from './game/skins';
 import { COSMETICS, CRATE_PRICE, MASTERY_CAMOS, MASTERY_GUNS, MASTERY_LEVELS, masteryLevel, type CosSlot } from './game/extras';
 import { ATT_GUNS, ATT_GUN_NAMES, ATT_KINDS, ATT_TIERS, attId, type AttKind } from './game/attachments';
 
+type Try = Partial<Look>;
+type TryProps = Pick<HTMLAttributes<HTMLElement>, 'onMouseEnter' | 'onMouseLeave' | 'onClick'>;
+const GUN_TABS = ['gunskin', 'gun', 'pistol', 'att', 'ammo', 'mastery', 'fav'];
+const NO_PREVIEW = ['garage', 'looks', 'crates'];
+/** What hovering a store item puts on the preview. */
+function tryOf(it: StoreItem): Try {
+  if (it.kind === 'skin') return { skin: it.id };
+  if (it.kind === 'gunskin') return { gunskin: it.id, gcamo: 0 };
+  if (it.kind === 'armor') return { armor: it.id };
+  if (it.kind === 'helmet') return { helmet: it.id };
+  if (it.kind === 'title') return { title: it.id };
+  if (it.weapon) return { gun: it.weapon as WeaponId };
+  return {};
+}
 type Tab = 'skin' | 'gunskin' | 'pistol' | 'gun' | 'armor' | 'title' | 'ammo' | 'att' | 'fav' | 'garage' | 'looks' | 'crates' | 'mastery';
 const KIND_LABEL: Record<AttKind, string> = { scope: 'SCOPE', grip: 'GRIP', silencer: 'SILENCER', mag: 'MAGAZINE' };
 
@@ -70,13 +85,13 @@ function Swatch({ item }: { item: StoreItem }) {
 }
 
 /** A store card: buy it, or equip/unequip it once owned. */
-function BuyCard({ it, p, busy, act, on, preview }: { it: StoreItem; p: Profile | null; busy: string; act: (k: string, path: string, body: unknown) => void; on?: boolean; preview?: string }) {
+function BuyCard({ it, p, busy, act, on, preview, tp }: { it: StoreItem; p: Profile | null; busy: string; act: (k: string, path: string, body: unknown) => void; on?: boolean; preview?: string; tp?: TryProps }) {
   const owned = !!p?.owned.includes(it.id);
   const poor = (p?.coins ?? 0) < it.price;
   const have = it.weapon ? (p?.equipped.mastery?.[it.weapon] ?? 0) : 0;
   const locked = !owned && !!it.kills && have < it.kills;
   return (
-    <div className={`sitem ${on ? 'equipped' : ''}`} data-testid={`item-${it.id}`}>
+    <div className={`sitem ${on ? 'equipped' : ''}`} data-testid={`item-${it.id}`} {...tp}>
       {preview && <div className="cos-preview" style={preview.startsWith('#') || preview === 'rainbow' ? { background: preview === 'rainbow' ? 'linear-gradient(90deg,#f33,#fd3,#3f6,#3bf,#c3f)' : preview } : undefined}>{preview.startsWith('#') || preview === 'rainbow' ? '' : preview}</div>}
       <b>{it.name}</b>
       <span>{it.blurb}</span>
@@ -114,6 +129,33 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
   const [gun, setGun] = useState('rifle');
+  const [hover, setHover] = useState<Try | null>(null);
+  const [pinned, setPinned] = useState<Try | null>(null);
+  const [modeOver, setModeOver] = useState<PreviewMode | null>(null);
+  useEffect(() => {
+    setHover(null);
+    setPinned(null);
+    setModeOver(null);
+  }, [tab, gun]);
+  /** hover tries an item on, a click keeps it on */
+  const tp = (t: Try): TryProps => ({ onMouseEnter: () => setHover(t), onMouseLeave: () => setHover(null), onClick: () => setPinned(t) });
+  const th = (t: Try): TryProps => ({ onMouseEnter: () => setHover(t), onMouseLeave: () => setHover(null) });
+  const eq = p?.equipped;
+  const baseGun = (tab === 'att' || tab === 'ammo' ? gun : tab === 'pistol' ? (STORE.find((s) => s.id === eq?.pistol)?.weapon ?? 'pistol') : tab === 'gun' ? (STORE_GUNS.includes(eq?.fav as WeaponId) ? eq?.fav : STORE_GUNS[0]) : eq?.fav || 'rifle') as WeaponId;
+  const tryOn: Try = { ...pinned, ...hover };
+  const lookGun = (tryOn.gun ?? baseGun) as WeaponId;
+  const look: Look = {
+    skin: eq?.skin ?? '',
+    armor: eq?.armor ?? '',
+    helmet: eq?.helmet ?? '',
+    title: eq?.title ?? '',
+    gunskin: eq?.gunskin ?? '',
+    gcamo: eq?.gcamo?.[lookGun] ?? 0,
+    ...tryOn,
+    gun: lookGun,
+    att: { ...(eq?.att?.[lookGun] ?? {}), ...(tryOn.att ?? {}) },
+  };
+  const mode: PreviewMode = modeOver ?? (GUN_TABS.includes(tab) ? 'gun' : 'op');
 
   useEffect(() => {
     api<Profile>('/profile').then(setP, (e) => setErr(String(e.message || e)));
@@ -183,6 +225,8 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
             </button>
           ))}
         </div>
+        <div className={`store-body ${NO_PREVIEW.includes(tab) ? 'nopreview' : ''}`}>
+        <div className="store-main">
         {tab === 'gun' && <p className="tag">Premium guns are yours for good: pick them as your primary in the menu (missions and co-op), and in battles make one your favourite and press U to swap to it (5 coins). Buying one makes it your favourite.</p>}
         {tab === 'att' ? (
           <>
@@ -200,7 +244,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                 return (
                   <div key={k} className="att-row">
                     <div className="att-kind">{KIND_LABEL[k]}</div>
-                    <button className={`att-opt ${!on ? 'equipped' : ''}`} disabled={!!busy || !on} onClick={() => act('off', '/equip', { slot: 'att', gun, kind: k, tier: 0 })}>
+                    <button className={`att-opt ${!on ? 'equipped' : ''}`} {...th({ att: { [k]: 0 } })} disabled={!!busy || !on} onClick={() => act('off', '/equip', { slot: 'att', gun, kind: k, tier: 0 })}>
                       <b>None</b>
                       <span>{gun === 'marksman' && k === 'scope' ? 'Built-in 4× scope' : 'Factory'}</span>
                     </button>
@@ -212,7 +256,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                       const need = ATT_TIER_KILLS[t] ?? 0;
                       const have = p?.equipped.mastery?.[gun] ?? 0;
                       return (
-                        <div key={t} className={`att-opt ${on === t ? 'equipped' : ''}`} data-testid={`att-${gun}-${k}-${t}`}>
+                        <div key={t} className={`att-opt ${on === t ? 'equipped' : ''}`} data-testid={`att-${gun}-${k}-${t}`} {...tp({ att: { [k]: t } })}>
                           <b>{def.name}</b>
                           <span>{def.blurb}</span>
                           {!owned && have < need ? (
@@ -257,7 +301,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
               </button>
               {STORE.filter((i) => i.kind === 'ammo' && i.weapon === gun).map((it) => (
                 <div key={it.id} className="ammo-card">
-                  <BuyCard it={it} p={p} busy={busy} act={act} on={p?.equipped.ammo?.[gun] === it.ammo} />
+                  <BuyCard it={it} p={p} busy={busy} act={act} tp={tp(tryOf(it))} on={p?.equipped.ammo?.[gun] === it.ammo} />
                   <div className="proscons">
                     <span className="pro">+ {AMMO[it.ammo!].pro}</span>
                     <span className="con">− {AMMO[it.ammo!].con}</span>
@@ -270,12 +314,12 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
           <>
             <p className="tag">Prestige titles sit above your name on your name tag, on the scoreboard and in the lobby. Pure bragging rights.</p>
             <div className="store-grid">
-              <button className={`sitem ${p && !p.equipped.title ? 'equipped' : ''}`} data-testid="unequip-title" disabled={!!busy || !p?.equipped.title} onClick={() => act('none', '/equip', { slot: 'title', item: '' })}>
+              <button className={`sitem ${p && !p.equipped.title ? 'equipped' : ''}`} data-testid="unequip-title" {...th({ title: '' })} disabled={!!busy || !p?.equipped.title} onClick={() => act('none', '/equip', { slot: 'title', item: '' })}>
                 <b>No title</b>
                 <span>Just your name.</span>
               </button>
               {STORE.filter((i) => i.kind === 'title').map((it) => (
-                <BuyCard key={it.id} it={it} p={p} busy={busy} act={act} on={p?.equipped.title === it.id} />
+                <BuyCard key={it.id} it={it} p={p} busy={busy} act={act} tp={tp(tryOf(it))} on={p?.equipped.title === it.id} />
               ))}
             </div>
           </>
@@ -286,12 +330,12 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
               <div key={slot} className="looks-row">
                 <div className="att-kind">{slot === 'armor' ? 'BODY ARMOUR' : 'HELMETS'}</div>
                 <div className="store-grid">
-                  <button className={`sitem ${p && !p.equipped[slot] ? 'equipped' : ''}`} data-testid={`unequip-${slot}`} disabled={!!busy || !p?.equipped[slot]} onClick={() => act('none', '/equip', { slot, item: '' })}>
+                  <button className={`sitem ${p && !p.equipped[slot] ? 'equipped' : ''}`} data-testid={`unequip-${slot}`} {...th({ [slot]: '' })} disabled={!!busy || !p?.equipped[slot]} onClick={() => act('none', '/equip', { slot, item: '' })}>
                     <b>None</b>
                     <span>{slot === 'armor' ? 'Fastest. Pick up plates for up to 50 armour.' : 'Headshots do full damage.'}</span>
                   </button>
                   {STORE.filter((i) => i.kind === slot).map((it) => (
-                    <BuyCard key={it.id} it={it} p={p} busy={busy} act={act} on={p?.equipped[slot] === it.id} />
+                    <BuyCard key={it.id} it={it} p={p} busy={busy} act={act} tp={tp(tryOf(it))} on={p?.equipped[slot] === it.id} />
                   ))}
                 </div>
               </div>
@@ -302,7 +346,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
             <p className="tag">Vehicles: in battles press V to call yours beside you (every 45 s), V to get in and out, W/S to drive, A/D to steer. Ram people for damage. Weather: unlocks night and storm versions of every battle map for rooms you host.</p>
             <div className="store-grid">
               {STORE.filter((i) => i.kind === 'vehicle' || i.kind === 'variant').map((it) => (
-                <BuyCard key={it.id} it={it} p={p} busy={busy} act={act} />
+                <BuyCard key={it.id} it={it} p={p} busy={busy} act={act} tp={tp(tryOf(it))} />
               ))}
             </div>
           </>
@@ -320,7 +364,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                   {COSMETICS.filter((c) => c.slot === slot).map((c) => {
                     const it = STORE.find((x) => x.id === c.id)!;
                     if (c.crate && !p?.owned.includes(c.id)) return null;
-                    return <BuyCard key={c.id} it={it} p={p} busy={busy} act={act} on={p?.equipped[slot] === c.id} preview={slot === 'tracer' ? c.value : slot === 'icon' ? c.value : undefined} />;
+                    return <BuyCard key={c.id} it={it} p={p} busy={busy} act={act} tp={tp(tryOf(it))} on={p?.equipped[slot] === c.id} preview={slot === 'tracer' ? c.value : slot === 'icon' ? c.value : undefined} />;
                   })}
                 </div>
               </div>
@@ -358,7 +402,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                 const pct = next ? ((kills - prev) / (next.kills - prev)) * 100 : 100;
                 const on = p?.equipped.gcamo?.[gun] ?? 0;
                 return (
-                  <div key={gun} className="mastery-row" data-testid={`mastery-${gun}`}>
+                  <div key={gun} className="mastery-row" data-testid={`mastery-${gun}`} {...tp({ gun: gun as WeaponId })}>
                     <div className="m-name">
                       <b>{WEAPONS[gun as WeaponId].name}</b>
                       <small>{kills} kills{next ? ` · ${next.name} at ${next.kills}` : ' · maxed'}</small>
@@ -369,9 +413,9 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                         const c = MASTERY_CAMOS[m.level];
                         const got = lvl >= m.level;
                         return (
-                          <button key={m.level} title={m.name} className={`m-camo ${on === m.level ? 'sel' : ''}`} disabled={!got || !!busy} style={{ background: got ? `#${c.armor.toString(16).padStart(6, '0')}` : '#1a1d22', boxShadow: got ? `0 0 8px #${c.visor.toString(16).padStart(6, '0')}` : 'none' }} onClick={() => act(`${gun}${m.level}`, '/equip', { slot: 'gcamo', gun, tier: on === m.level ? 0 : m.level })}>
+                          <span key={m.level} className="m-wrap" {...th({ gun: gun as WeaponId, gcamo: m.level })}><button title={m.name} className={`m-camo ${on === m.level ? 'sel' : ''}`} disabled={!got || !!busy} style={{ background: got ? `#${c.armor.toString(16).padStart(6, '0')}` : '#1a1d22', boxShadow: got ? `0 0 8px #${c.visor.toString(16).padStart(6, '0')}` : 'none' }} onClick={() => act(`${gun}${m.level}`, '/equip', { slot: 'gcamo', gun, tier: on === m.level ? 0 : m.level })}>
                             {got ? m.name[0] : '🔒'}
-                          </button>
+                          </button></span>
                         );
                       })}
                     </div>
@@ -386,7 +430,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
             <p className="tag">In a co-op match, press U to swap the gun you're holding for your favourite (1 coin, or 5 for a premium gun). U also fits the next scope, silencer, grip or magazine up for that match (2 coins each).</p>
             <div className="store-grid">
               {[...PRIMARIES, ...STORE_GUNS.filter((g) => p?.owned.includes(`wpn-${g}`))].map((w) => (
-                <button key={w} className={`sitem ${p?.equipped.fav === w ? 'equipped' : ''}`} data-testid={`fav-${w}`} disabled={!!busy} onClick={() => act(w, '/equip', { slot: 'fav', item: w })}>
+                <button key={w} className={`sitem ${p?.equipped.fav === w ? 'equipped' : ''}`} data-testid={`fav-${w}`} {...th({ gun: w })} disabled={!!busy} onClick={() => act(w, '/equip', { slot: 'fav', item: w })}>
                   <b>{WEAPONS[w].name}</b>
                   <small>{WEAPONS[w].model}</small>
                   <span>{WEAPONS[w].role}</span>
@@ -398,7 +442,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
         ) : (
           <div className="store-grid">
             {tab !== 'skin' && tab !== 'gunskin' ? null : (
-              <button className={`sitem ${p && !p.equipped[tab] ? 'equipped' : ''}`} disabled={!!busy} onClick={() => act('none', '/equip', { slot: tab, item: '' })}>
+              <button className={`sitem ${p && !p.equipped[tab] ? 'equipped' : ''}`} {...th(tab === 'skin' ? { skin: '' } : { gunskin: '', gcamo: 0 })} disabled={!!busy} onClick={() => act('none', '/equip', { slot: tab, item: '' })}>
                 <div className="sw" style={{ background: tab === 'skin' ? '#4c5238' : '#2a2c30' }} />
                 <b>Standard issue</b>
                 <span>Free</span>
@@ -406,7 +450,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
               </button>
             )}
             {tab === 'pistol' && (
-              <button className={`sitem ${p && !p.equipped.pistol ? 'equipped' : ''}`} disabled={!!busy} onClick={() => act('none', '/equip', { slot: 'pistol', item: '' })}>
+              <button className={`sitem ${p && !p.equipped.pistol ? 'equipped' : ''}`} {...th({ gun: 'pistol' })} disabled={!!busy} onClick={() => act('none', '/equip', { slot: 'pistol', item: '' })}>
                 <div className="sw pistol">
                   <b>28</b>
                   <small>dmg</small>
@@ -423,7 +467,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
               const on = it.kind === 'gun' ? p?.equipped.fav === it.weapon : p?.equipped[it.kind as 'skin' | 'gunskin' | 'pistol'] === it.id;
               const poor = (p?.coins ?? 0) < it.price;
               return (
-                <div key={it.id} className={`sitem ${on ? 'equipped' : ''}`} data-testid={`item-${it.id}`}>
+                <div key={it.id} className={`sitem ${on ? 'equipped' : ''}`} data-testid={`item-${it.id}`} {...tp(tryOf(it))}>
                   <Swatch item={it} />
                   <b>{it.name}</b>
                   <span>{it.blurb}</span>
@@ -449,6 +493,9 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
             })}
           </div>
         )}
+        </div>
+        {!NO_PREVIEW.includes(tab) && <StorePreview look={look} mode={mode} name={p?.name ?? ''} onMode={setModeOver} />}
+        </div>
         {err && <div className="neterr">{err}</div>}
         <div className="hint">Earn coins by extracting in co-op missions and by winning battle pots.</div>
         <button data-testid="store-close" onClick={onClose}>
