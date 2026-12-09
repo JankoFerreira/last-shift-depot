@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import { AMMO, AMMO_GUNS, ATT_TIER_KILLS } from './game/ammo';
 import { STORE, StoreItem, Profile } from './game/store';
 import { PRIMARIES, STORE_GUNS, WEAPONS, WeaponId } from './game/weapons';
 import { swatchUrl } from './game/skins';
 import { COSMETICS, CRATE_PRICE, MASTERY_CAMOS, MASTERY_GUNS, MASTERY_LEVELS, masteryLevel, type CosSlot } from './game/extras';
 import { ATT_GUNS, ATT_GUN_NAMES, ATT_KINDS, ATT_TIERS, attId, type AttKind } from './game/attachments';
 
-type Tab = 'skin' | 'gunskin' | 'pistol' | 'gun' | 'armor' | 'title' | 'att' | 'fav' | 'garage' | 'looks' | 'crates' | 'mastery';
+type Tab = 'skin' | 'gunskin' | 'pistol' | 'gun' | 'armor' | 'title' | 'ammo' | 'att' | 'fav' | 'garage' | 'looks' | 'crates' | 'mastery';
 const KIND_LABEL: Record<AttKind, string> = { scope: 'SCOPE', grip: 'GRIP', silencer: 'SILENCER', mag: 'MAGAZINE' };
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -72,12 +73,26 @@ function Swatch({ item }: { item: StoreItem }) {
 function BuyCard({ it, p, busy, act, on, preview }: { it: StoreItem; p: Profile | null; busy: string; act: (k: string, path: string, body: unknown) => void; on?: boolean; preview?: string }) {
   const owned = !!p?.owned.includes(it.id);
   const poor = (p?.coins ?? 0) < it.price;
+  const have = it.weapon ? (p?.equipped.mastery?.[it.weapon] ?? 0) : 0;
+  const locked = !owned && !!it.kills && have < it.kills;
   return (
     <div className={`sitem ${on ? 'equipped' : ''}`} data-testid={`item-${it.id}`}>
       {preview && <div className="cos-preview" style={preview.startsWith('#') || preview === 'rainbow' ? { background: preview === 'rainbow' ? 'linear-gradient(90deg,#f33,#fd3,#3f6,#3bf,#c3f)' : preview } : undefined}>{preview.startsWith('#') || preview === 'rainbow' ? '' : preview}</div>}
       <b>{it.name}</b>
       <span>{it.blurb}</span>
-      {owned ? (
+      {locked ? (
+        <em className="locked" data-testid={`lock-${it.id}`}>
+          🔒 {it.kills} KILLS WITH THIS GUN · {have}/{it.kills}
+        </em>
+      ) : owned && it.kind === 'ammo' ? (
+        on ? (
+          <em>LOADED</em>
+        ) : (
+          <button data-testid={`equip-${it.id}`} disabled={!!busy} onClick={() => act(it.id, '/equip', { slot: 'ammo', gun: it.weapon, item: it.ammo })}>
+            LOAD
+          </button>
+        )
+      ) : owned ? (
         it.kind === 'cosmetic' || it.kind === 'armor' || it.kind === 'helmet' || it.kind === 'title' ? (
           on ? <em>EQUIPPED</em> : <button data-testid={`equip-${it.id}`} disabled={!!busy} onClick={() => act(it.id, '/equip', { slot: it.slot ?? it.kind, item: it.id })}>EQUIP</button>
         ) : (
@@ -118,11 +133,11 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
 
   const items = STORE.filter((s) => s.kind === tab && !s.crate);
   const [crate, setCrate] = useState<{ spinning: boolean; prize?: { type: string; coins?: number; id?: string; rarity: string } } | null>(null);
-  const openCrate = async () => {
+  const openCrate = async (path: '/crate' | '/chest' = '/crate') => {
     setErr('');
     setCrate({ spinning: true });
     try {
-      const r = await api<{ prize: { type: string; coins?: number; id?: string; rarity: string }; profile: Profile }>('/crate', {});
+      const r = await api<{ prize: { type: string; coins?: number; id?: string; rarity: string }; profile: Profile }>(path, {});
       await new Promise((ok) => setTimeout(ok, 1400));
       setP(r.profile);
       setCrate({ spinning: false, prize: r.prize });
@@ -152,6 +167,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
               ['gunskin', 'GUN SKINS'],
               ['gun', 'PREMIUM GUNS'],
               ['armor', 'ARMOUR'],
+              ['ammo', 'AMMO'],
               ['title', 'TITLES'],
               ['pistol', 'PISTOLS'],
               ['att', 'GUN UPGRADES'],
@@ -170,7 +186,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
         {tab === 'gun' && <p className="tag">Premium guns are yours for good: pick them as your primary in the menu (missions and co-op), and in battles make one your favourite and press U to swap to it (5 coins). Buying one makes it your favourite.</p>}
         {tab === 'att' ? (
           <>
-            <p className="tag">Bought upgrades stay on that gun for good: every time you hold one, in missions and battles. In a match, U can still add more for 2 coins (until you drop the gun).</p>
+            <p className="tag">Bought upgrades stay on that gun for good: every time you hold one, in missions and battles. Better tiers unlock with kills on that gun: 10 kills for tier 2, 25 for tier 3, 50 for tier 4. In a match, U can still add an unlocked tier for that match.</p>
             <div className="seg tabs gunpick">
               {Object.keys(ATT_GUNS).map((g) => (
                 <button key={g} className={gun === g ? 'sel' : ''} data-testid={`attgun-${g}`} onClick={() => setGun(g)}>
@@ -193,11 +209,17 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                       const id = attId(gun, k, t);
                       const owned = !!p?.owned.includes(id);
                       const poor = (p?.coins ?? 0) < def.price;
+                      const need = ATT_TIER_KILLS[t] ?? 0;
+                      const have = p?.equipped.mastery?.[gun] ?? 0;
                       return (
                         <div key={t} className={`att-opt ${on === t ? 'equipped' : ''}`} data-testid={`att-${gun}-${k}-${t}`}>
                           <b>{def.name}</b>
                           <span>{def.blurb}</span>
-                          {owned ? (
+                          {!owned && have < need ? (
+                            <em className="locked" data-testid={`lock-${id}`}>
+                              🔒 {need} KILLS · {have}/{need}
+                            </em>
+                          ) : owned ? (
                             on === t ? (
                               <em>FITTED</em>
                             ) : (
@@ -216,6 +238,32 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                   </div>
                 );
               })}
+            </div>
+          </>
+        ) : tab === 'ammo' ? (
+          <>
+            <p className="tag">Special rounds unlock with kills on each gun (10, 25, 50 and 100), then you buy them once and load them. Every round has a catch.</p>
+            <div className="seg tabs gunpick">
+              {AMMO_GUNS.map((g) => (
+                <button key={g} className={gun === g ? 'sel' : ''} data-testid={`ammogun-${g}`} onClick={() => setGun(g)}>
+                  {ATT_GUN_NAMES[g]} <small>· {p?.equipped.mastery?.[g] ?? 0} kills</small>
+                </button>
+              ))}
+            </div>
+            <div className="store-grid">
+              <button className={`sitem ${p && !p.equipped.ammo?.[gun] ? 'equipped' : ''}`} data-testid="ammo-standard" disabled={!!busy || !p?.equipped.ammo?.[gun]} onClick={() => act('std', '/equip', { slot: 'ammo', gun, item: '' })}>
+                <b>Standard</b>
+                <span>Normal rounds. No bonus, no catch.</span>
+              </button>
+              {STORE.filter((i) => i.kind === 'ammo' && i.weapon === gun).map((it) => (
+                <div key={it.id} className="ammo-card">
+                  <BuyCard it={it} p={p} busy={busy} act={act} on={p?.equipped.ammo?.[gun] === it.ammo} />
+                  <div className="proscons">
+                    <span className="pro">+ {AMMO[it.ammo!].pro}</span>
+                    <span className="con">− {AMMO[it.ammo!].con}</span>
+                  </div>
+                </div>
+              ))}
             </div>
           </>
         ) : tab === 'title' ? (
@@ -285,9 +333,18 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
               {crate?.spinning ? '?' : crate?.prize ? (crate.prize.type === 'coins' ? `◉ ${crate.prize.coins}` : STORE.find((x) => x.id === crate.prize!.id)?.name ?? 'Item') : '▣'}
               {crate?.prize && <small data-testid="crate-prize">{crate.prize.rarity.toUpperCase()}</small>}
             </div>
-            <button className="primary" data-testid="open-crate" disabled={!!busy || crate?.spinning || (p?.coins ?? 0) < CRATE_PRICE} onClick={openCrate}>
+            <button className="primary" data-testid="open-crate" disabled={!!busy || crate?.spinning || (p?.coins ?? 0) < CRATE_PRICE} onClick={() => openCrate()}>
               OPEN A CRATE · ◉ {CRATE_PRICE}
             </button>
+            <div className="chest-row">
+              <span>
+                🧰 TREASURE CHESTS <b data-testid="chest-count">{p?.equipped.chests ?? 0}</b>
+              </span>
+              <small>Dig up the treasure marked ✕ in a paid battle to find one: coins, attachments, gun skins or skins.</small>
+              <button data-testid="open-chest" disabled={!!busy || crate?.spinning || (p?.equipped.chests ?? 0) < 1} onClick={() => openCrate('/chest')}>
+                OPEN A CHEST
+              </button>
+            </div>
           </div>
         ) : tab === 'mastery' ? (
           <>

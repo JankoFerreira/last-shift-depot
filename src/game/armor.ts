@@ -124,24 +124,37 @@ export interface HitResult {
  * Headshots without a helmet go straight to health. Plates only save you while you
  * still have armour, and only on hits that would kill you.
  */
-export function armorHit(s: ArmorState, vest: VestDef | null, helmet: HelmetDef | null, dmg: number, hp: number, kind: '' | 'head' | 'blast'): HitResult {
+export function armorHit(
+  s: ArmorState,
+  vest: VestDef | null,
+  helmet: HelmetDef | null,
+  dmg: number,
+  hp: number,
+  kind: '' | 'head' | 'blast',
+  ammo?: { armorSoak: number; platesWork: boolean; bare: number } | null,
+): HitResult {
   const res: HitResult = { health: dmg, saved: false, helmOff: false, absorbed: 0 };
+  // hollow points hit harder on bare targets
+  if (ammo && ammo.bare !== 1 && s.armor <= 0 && (kind !== 'head' || !helmet || s.helm <= 0)) dmg *= ammo.bare;
   if (kind === 'head') {
-    if (!helmet || s.helm <= 0) return res;
+    if (!helmet || s.helm <= 0) {
+      res.health = dmg;
+      return res;
+    }
     dmg *= helmet.head;
     s.helm--;
     res.helmOff = s.helm <= 0;
   }
   if (kind === 'blast' && vest) dmg *= vest.blast;
   if (s.armor > 0) {
-    const absorb = vest?.absorb ?? 0.5;
+    const absorb = Math.min(0.95, (vest?.absorb ?? 0.5) * (ammo?.armorSoak ?? 1));
     const soak = Math.min(s.armor, dmg * absorb);
     s.armor -= soak;
     dmg -= soak;
     res.absorbed = soak;
   }
   res.health = dmg;
-  if (dmg >= hp && s.plates && (s.armor > 0 || res.absorbed > 0)) {
+  if (dmg >= hp && s.plates && (ammo?.platesWork ?? true) && (s.armor > 0 || res.absorbed > 0)) {
     // the plates take it and shatter
     res.health = Math.max(0, hp - PLATE_SAVE_HP);
     res.saved = true;

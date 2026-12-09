@@ -141,3 +141,15 @@ export const TITLES: Record<string, { name: string; price: number; gold?: boolea
   'title-untouchable': { name: 'Untouchable', price: 20000 },
   'title-legend': { name: 'Legend', price: 40000, gold: true },
 };
+
+// ---------------------------------------------------------------- daily reward
+export const DAILY_REWARD = 200;
+/** Days roll over at midnight South African time (UTC+2). */
+const SAST = 2 * 3600 * 1000;
+const DAY = 24 * 3600 * 1000;
+export const dayStart = (t: number) => Math.floor((t + SAST) / DAY) * DAY - SAST;
+export const nextDay = (t: number) => dayStart(t) + DAY;
+
+// ---------------------------------------------------------------- treasure chests
+/** Digging up treasure in a paid battle gives a chest; open it in the store (CRATES tab). */
+export const CHEST_COINS = [100, 150, 200, 250, 300, 400];

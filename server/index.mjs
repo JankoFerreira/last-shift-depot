@@ -19,7 +19,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const MISSION_REWARD = [15, 25, 35, 45];
 const VICTORY_BONUS = 30;
 // battle shop prices (same table as src/game/battle/shop.ts) and how long the build phase lasts
-const SHOP_PRICES = { mine: 15, wire: 10, bear: 12, spikes: 12, wall: 8, shelter: 25, tower: 35, stash: 30 };
+const SHOP_PRICES = { mine: 15, wire: 10, bear: 12, spikes: 12, barbed: 10, wall: 8, trench: 20, shelter: 25, tower: 35, stash: 30 };
 const MAX_PLACED = 10;
 const BUILD_WINDOW = 45000; // 30 s build phase plus loading time
 // in-match gun upgrades (same as UPGRADES in src/game/store.ts)
@@ -169,6 +169,49 @@ function broadcast(room, msg, exceptId) {
   for (const p of room.players.values()) if (p.id !== exceptId) send(p.ws, s);
 }
 
+/**
+ * Pay out a battle: prizes by place (the winner, then whoever was knocked out last…), bonuses, bounties.
+ * `rest` orders anyone still standing who isn't the winner (when the match ends early).
+ */
+function settle(room, winnerPeer, why = '') {
+  const match = room.match;
+  if (!match?.active) return;
+  const key = match.players.get(winnerPeer);
+  if (!key) return;
+  game.addWin(key);
+  match.active = false;
+  const order = [key];
+  // still standing but not the winner (the match was cut short): most kills, fewest deaths first
+  const standing = [...match.entries.keys()].filter((acc) => acc !== key && !match.out.includes(acc));
+  const sc = (acc) => room.scores?.get(acc) ?? { k: 0, d: 0 };
+  standing.sort((a, b) => sc(b).k - sc(a).k || sc(a).d - sc(b).d);
+  order.push(...standing);
+  for (const acc of [...match.out].reverse()) if (acc !== key && !order.includes(acc)) order.push(acc);
+  const placings = [];
+  order.forEach((acc, i) => {
+    const prize = match.entries.has(acc) ? (match.prizes[i] ?? 0) : 0;
+    if (prize > 0) addCoins(acc, prize, 'prize');
+    const peer = [...match.players].find(([, a]) => a === acc)?.[0] ?? '';
+    placings.push({ id: peer, name: nameOf(acc), place: i + 1, prize, paid: match.entries.get(acc) ?? 0 });
+  });
+  const bonuses = {};
+  for (const [acc, b] of match.bonus) {
+    if (b.coins <= 0) continue;
+    addCoins(acc, b.coins, 'bonus');
+    bonuses[acc] = b.coins;
+  }
+  const byPeer = {};
+  for (const [peer, acc] of match.players) if (bonuses[acc]) byPeer[peer] = bonuses[acc];
+  // bounties: whoever survives with a price on their head keeps it; the rest go back
+  for (const [target, b] of match.bounties) {
+    if (target === winnerPeer) addCoins(key, b.total, 'bounty survived');
+    else for (const [acc, amt] of b.from) addCoins(acc, amt, 'bounty refund');
+  }
+  match.bounties.clear();
+  broadcast(room, { t: 'paid', id: winnerPeer, name: nameOf(key), pot: match.pot, entry: match.entry, prize: placings[0]?.prize ?? 0, placings, bonus: byPeer, scores: scoresOf(room), why });
+  for (const p of room.players.values()) pushAccount(p);
+}
+
 function leave(client) {
   const room = client.room && rooms.get(client.room);
   if (!room) return;
@@ -183,11 +226,20 @@ function leave(client) {
     return;
   }
   if (wasHost) room.hostId = room.players.keys().next().value; // host migration
-  // the host runs a battle; if they drop out the match can't continue fairly: give the stakes back
-  if (wasHost && room.mode === 'battle' && room.match?.active) {
-    refund(room);
-    room.started = false;
-    broadcast(room, { t: 'aborted', reason: 'The host left, so the match was cancelled and entry fees were refunded.' });
+  // leaving a battle forfeits it: your entry stays in the pot. If that leaves one player standing they win;
+  // if the host (who runs the battle) leaves, the match ends now and whoever's still in is paid by kills.
+  const match = room.match;
+  if (room.mode === 'battle' && match?.active) {
+    const standing = [...room.players.values()].filter((p) => match.players.has(p.id) && !(p.account && match.out.includes(p.account)));
+    if (standing.length === 1 || (wasHost && standing.length > 1)) {
+      const sc = (p) => (p.account && room.scores?.get(p.account)) || { k: 0, d: 0 };
+      standing.sort((a, b) => sc(b).k - sc(a).k || sc(a).d - sc(b).d);
+      settle(room, standing[0].id, `${client.name || 'A player'} left the battle`);
+      room.started = false;
+    } else if (standing.length === 0) {
+      refund(room);
+      room.started = false;
+    }
   }
   broadcast(room, { t: 'left', id: client.id, hostId: room.hostId, players: roster(room) });
   broadcast(room, roomInfo(room));
@@ -458,6 +510,10 @@ wss.on('connection', (ws, req) => {
         const id = String(m.id);
         if (match.treasures.has(id) || match.treasures.size >= TREASURES) return;
         match.treasures.add(id);
+        // treasure is a chest to open in the store (only when you paid to play)
+        if (match.entry > 0) send(ws, { t: 'chest', total: game.addChest(client.account) });
+        else send(ws, { t: 'chest', total: 0, practice: true });
+        return;
       }
       const add = Math.min(kind.coins + (m.kind === 'animal' && (m.big ? 1 : 0)), cap - b.coins);
       b.coins += add;
@@ -471,35 +527,7 @@ wss.on('connection', (ws, req) => {
       if (!isHost || room.mode !== 'battle' || !match?.active) return;
       const key = match.players.get(String(m.id));
       if (!key) return;
-      game.addWin(key);
-      match.active = false;
-      // finishing places: the winner, then whoever was knocked out last, and so on
-      const order = [key];
-      for (const acc of match.entries.keys()) if (acc !== key && !match.out.includes(acc)) order.push(acc);
-      for (const acc of [...match.out].reverse()) if (acc !== key && !order.includes(acc)) order.push(acc);
-      const placings = [];
-      order.forEach((acc, i) => {
-        const prize = match.entries.has(acc) ? match.prizes[i] ?? 0 : 0;
-        if (prize > 0) addCoins(acc, prize, 'prize');
-        const peer = [...match.players].find(([, a]) => a === acc)?.[0] ?? '';
-        placings.push({ id: peer, name: nameOf(acc), place: i + 1, prize, paid: match.entries.get(acc) ?? 0 });
-      });
-      const bonuses = {};
-      for (const [acc, b] of match.bonus) {
-        if (b.coins <= 0) continue;
-        addCoins(acc, b.coins, 'bonus');
-        bonuses[acc] = b.coins;
-      }
-      const byPeer = {};
-      for (const [peer, acc] of match.players) if (bonuses[acc]) byPeer[peer] = bonuses[acc];
-      // bounties: whoever survives with a price on their head keeps it; the rest go back
-      for (const [target, b] of match.bounties) {
-        if (target === String(m.id)) addCoins(key, b.total, 'bounty survived');
-        else for (const [acc, amt] of b.from) addCoins(acc, amt, 'bounty refund');
-      }
-      match.bounties.clear();
-      broadcast(room, { t: 'paid', id: String(m.id), name: nameOf(key), pot: match.pot, entry: match.entry, prize: placings[0]?.prize ?? 0, placings, bonus: byPeer, scores: scoresOf(room) });
-      for (const p of room.players.values()) pushAccount(p);
+      settle(room, String(m.id));
       return;
     }
     if (m.t === 'reward') {

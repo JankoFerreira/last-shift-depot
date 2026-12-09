@@ -20,7 +20,8 @@
     "test:repair": "node tests/mastery-repair.mjs",
     "test:stats": "node tests/stats.mjs",
     "test:hide": "node tests/hide.mjs",
-    "test:economy": "node tests/economy.mjs"
+    "test:economy": "node tests/economy.mjs",
+    "test:update": "node tests/update.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

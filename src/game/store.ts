@@ -1,3 +1,4 @@
+import { AMMO, AMMO_GUNS, AMMO_IDS, ATT_TIER_KILLS, ammoId, type AmmoId } from './ammo';
 // The coin store: things you buy once with coins and keep on your profile.
 // Prices are checked on the server (server/app.ts imports this file).
 import type { SkinColors } from './skins';
@@ -5,7 +6,7 @@ import { ATT_GUNS, ATT_GUN_NAMES, ATT_TIERS, attId, type AttKind, type AttSet } 
 import { COSMETICS, CRATE_SKINS, FRESH_COINS, TITLES, VARIANTS, VEHICLES, type CosSlot } from './extras';
 import { HELMETS, VESTS } from './armor';
 
-export type StoreKind = 'skin' | 'gunskin' | 'pistol' | 'att' | 'gun' | 'vehicle' | 'cosmetic' | 'variant' | 'armor' | 'helmet' | 'title';
+export type StoreKind = 'skin' | 'gunskin' | 'pistol' | 'att' | 'ammo' | 'gun' | 'vehicle' | 'cosmetic' | 'variant' | 'armor' | 'helmet' | 'title';
 
 export interface StoreItem {
   id: string;
@@ -20,6 +21,10 @@ export interface StoreItem {
   /** attachments: which kind and tier */
   att?: AttKind;
   tier?: number;
+  /** special rounds (kind 'ammo') */
+  ammo?: AmmoId;
+  /** kills with `weapon` needed before it can be bought */
+  kills?: number;
   /** cosmetics: which slot */
   slot?: CosSlot;
   /** only from mystery crates, can't be bought */
@@ -72,6 +77,7 @@ for (const [id, v] of Object.entries(VEHICLES)) STORE.push({ id: `veh-${id}`, ki
 for (const c of COSMETICS) STORE.push({ id: c.id, kind: 'cosmetic', name: c.name, price: c.price, blurb: c.blurb, slot: c.slot, crate: c.crate });
 for (const [id, v] of Object.entries(VESTS)) STORE.push({ id, kind: 'armor', name: v.name, price: v.price, blurb: v.blurb });
 for (const [id, h] of Object.entries(HELMETS)) STORE.push({ id, kind: 'helmet', name: h.name, price: h.price, blurb: h.blurb });
+for (const gun of AMMO_GUNS) for (const a of AMMO_IDS) STORE.push({ id: ammoId(gun, a), kind: 'ammo', name: AMMO[a].name, price: AMMO[a].price, blurb: `${AMMO[a].pro}. But: ${AMMO[a].con.toLowerCase()}.`, weapon: gun, ammo: a, kills: AMMO[a].kills });
 for (const [id, t] of Object.entries(TITLES)) STORE.push({ id, kind: 'title', name: t.name, price: t.price, blurb: t.gold ? 'Gold, glowing title before your name. The flex of all flexes.' : 'Shown before your name on name tags, the scoreboard and in the lobby.' });
 for (const [id, v] of Object.entries(VARIANTS)) STORE.push({ id: `var-${id}`, kind: 'variant', name: v.name, price: v.price, blurb: v.blurb });
 
@@ -80,7 +86,7 @@ for (const [gun, kinds] of Object.entries(ATT_GUNS))
   for (const [kind, tiers] of Object.entries(kinds) as [AttKind, number[]][])
     for (const tier of tiers) {
       const t = ATT_TIERS[kind].find((x) => x.tier === tier)!;
-      STORE.push({ id: attId(gun, kind, tier), kind: 'att', name: t.name, price: t.price, blurb: `${t.blurb} For the ${ATT_GUN_NAMES[gun]}.`, weapon: gun, att: kind, tier });
+      STORE.push({ id: attId(gun, kind, tier), kind: 'att', name: t.name, price: t.price, blurb: `${t.blurb} For the ${ATT_GUN_NAMES[gun]}.`, weapon: gun, att: kind, tier, kills: ATT_TIER_KILLS[tier] || undefined });
     }
 
 export const STORE_BY_ID: Record<string, StoreItem> = Object.fromEntries(STORE.map((s) => [s.id, s]));
@@ -122,6 +128,10 @@ export interface Profile {
     helmet: string;
     /** prestige title id ('' for none) */
     title: string;
+    /** unopened treasure chests (from battle treasure) */
+    chests: number;
+    /** special rounds loaded per gun */
+    ammo: Record<string, AmmoId>;
     /** mastery camo level chosen per gun */
     gcamo: Record<string, number>;
     /** kills per gun (server-counted) */

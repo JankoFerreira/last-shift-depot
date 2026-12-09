@@ -25,6 +25,8 @@ export interface Placed {
   alive: boolean;
   group: THREE.Group | null;
   colliders: Collider[];
+  /** extra meshes (a trench floor) */
+  extra?: THREE.Object3D;
 }
 
 const WIRE_LEN = 5;
@@ -53,6 +55,8 @@ export class Placeables {
       olive: new THREE.MeshStandardMaterial({ color: 0x4d5530, roughness: 0.7 }),
       wire: new THREE.MeshBasicMaterial({ color: 0xc8ccd0 }),
       dirt: new THREE.MeshStandardMaterial({ color: 0x5a4a36, roughness: 1 }),
+      sandbag: new THREE.MeshStandardMaterial({ color: 0x8a7a55, roughness: 1 }),
+      trenchFloor: new THREE.MeshStandardMaterial({ color: 0x3a2e22, roughness: 1 }),
       steel: new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 1, roughness: 0.3 }),
       wood: new THREE.MeshStandardMaterial({ map: T.plankTexture('#7a6248', 13), roughness: 0.9 }),
       roof: new THREE.MeshStandardMaterial({ color: 0x5d4636, roughness: 0.9 }),
@@ -103,7 +107,7 @@ export class Placeables {
     if (key !== this.ghostKey) {
       if (this.ghost) this.scene.remove(this.ghost);
       const [hx, hz] = footprint(item, rot);
-      const h = item === 'tower' ? 5.3 : item === 'shelter' || item === 'wall' ? 2.4 : 0.25;
+      const h = item === 'tower' ? 5.3 : item === 'shelter' || item === 'wall' ? 2.4 : item === 'trench' ? 1.4 : item === 'barbed' ? 0.8 : 0.25;
       const g = new THREE.Group();
       const box = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, h, hz * 2), this.ghostMat);
       box.position.y = h / 2;
@@ -127,6 +131,7 @@ export class Placeables {
     const def = SHOP_BY_ID[n.i];
     if (def.kind === 'build') this.buildStructure(p, Math.min(...ys));
     else if (def.kind === 'trap') p.group = this.buildTrap(p);
+    else if (def.kind === 'hazard') p.group = this.buildBarbed(p);
     else if (n.o === this.me) p.group = this.buildStash(p);
     if (p.group) this.scene.add(p.group);
     this.list.push(p);
@@ -183,6 +188,45 @@ export class Placeables {
     return g;
   }
 
+  /** A coil of razor wire on stakes, seen by everyone. */
+  private buildBarbed(p: Placed) {
+    const g = new THREE.Group();
+    g.position.set(p.x, this.ground(p.x, p.z), p.z);
+    g.rotation.y = (p.rot * Math.PI) / 2;
+    const steel = this.mats.steel;
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.012, 4, 10), steel);
+    for (let i = 0; i < 17; i++) {
+      const c = coil.clone();
+      c.position.set(-2.4 + i * 0.3, 0.36, 0);
+      c.rotation.y = Math.PI / 2 + (i % 2 ? 0.25 : -0.25);
+      g.add(c);
+    }
+    for (const x of [-2.4, 0, 2.4]) {
+      const stake = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.9, 0.05), this.mats.wood);
+      stake.position.set(x, 0.42, 0);
+      g.add(stake);
+    }
+    for (const y of [0.15, 0.5, 0.72]) {
+      const line = new THREE.Mesh(new THREE.BoxGeometry(5, 0.008, 0.008), steel);
+      line.position.y = y;
+      g.add(line);
+    }
+    g.traverse((o) => (o.castShadow = true));
+    return g;
+  }
+
+  /** Is this position inside a barbed wire coil? (Returns the wire.) */
+  inBarbed(pos: THREE.Vector3): Placed | null {
+    for (const p of this.list) {
+      if (!p.alive || p.item !== 'barbed') continue;
+      const dy = pos.y - p.y;
+      if (dy > 0.9 || dy < -1.2) continue;
+      const [hx, hz] = footprint(p.item, p.rot);
+      if (Math.abs(pos.x - p.x) < hx && Math.abs(pos.z - p.z) < hz) return p;
+    }
+    return null;
+  }
+
   private buildStash(p: Placed) {
     const g = new THREE.Group();
     g.position.set(p.x, p.y, p.z);
@@ -211,6 +255,29 @@ export class Placeables {
     if (base - low > 0.05) add([x0, low - 0.4, z0], [x1, base, z1], m.dirt);
     if (p.item === 'wall') {
       add([x0, base, z0], [x1, base + 2.2, z1], m.wood);
+    } else if (p.item === 'trench') {
+      // earth walls along both long sides with a row of sandbags on top; open at the ends to walk in.
+      // Crouched inside you're below the sandbags; stand up to shoot over them.
+      const along = p.rot % 2 === 0; // long side along x
+      const H = 1.05;
+      const bag = 0.25;
+      if (along) {
+        for (const [a, b] of [[z0, z0 + 0.8], [z1 - 0.8, z1]]) {
+          add([x0, low - 0.3, a], [x1, base + H, b], m.dirt);
+          add([x0 + 0.05, base + H, a + 0.15], [x1 - 0.05, base + H + bag, b - 0.15], m.sandbag);
+        }
+      } else {
+        for (const [a, b] of [[x0, x0 + 0.8], [x1 - 0.8, x1]]) {
+          add([a, low - 0.3, z0], [b, base + H, z1], m.dirt);
+          add([a + 0.15, base + H, z0 + 0.05], [b - 0.15, base + H + bag, z1 - 0.05], m.sandbag);
+        }
+      }
+      // a dug-out dark floor between the walls
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(along ? hx * 2 : hx * 2 - 1.6, 0.04, along ? hz * 2 - 1.6 : hz * 2), m.trenchFloor);
+      floor.position.set(p.x, base + 0.02, p.z);
+      floor.receiveShadow = true;
+      this.scene.add(floor);
+      p.extra = floor;
     } else if (p.item === 'shelter') {
       const t = 0.15;
       const H = 2.3;
@@ -378,7 +445,10 @@ export class Placeables {
   }
 
   dispose() {
-    for (const p of this.list) if (p.group) this.scene.remove(p.group);
+    for (const p of this.list) {
+      if (p.group) this.scene.remove(p.group);
+      if (p.extra) this.scene.remove(p.extra);
+    }
     if (this.ghost) this.scene.remove(this.ghost);
     this.list = [];
   }

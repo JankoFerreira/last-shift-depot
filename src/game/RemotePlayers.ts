@@ -50,6 +50,8 @@ export interface PState {
   em?: string; // dancing
   hd?: 'h' | 't'; // hiding: in a foxhole or up a tree
   ti?: string; // prestige title id
+  fi?: number; // on fire
+  am?: string; // special rounds loaded
   av?: string; // vest: k kevlar, p plate carrier, j juggernaut
   ar?: number; // armour left, 0..1
   hm?: string; // helmet still on: b ballistic, t titan
@@ -131,6 +133,8 @@ export class RemotePlayer {
   /** hiding in a foxhole or up a tree (from their state) */
   hiding: '' | 'h' | 't' = '';
   title = '';
+  burning = false;
+  ammo = '';
 
   /** armour left 0..1 (shooters get a blue hitmarker while it's up) */
   armorFrac = 0;
@@ -288,6 +292,8 @@ export class RemotePlayer {
     this.showGun(s.w, s.gs ?? '', s.gc ?? 0);
     this.setGear(s);
     this.hiding = s.hd ?? '';
+    this.burning = !!s.fi;
+    this.ammo = s.am ?? '';
     this.veh = s.vh;
     if ((s.em ?? '') !== this.emote) {
       this.emote = s.em ?? '';

@@ -160,7 +160,7 @@ try {
     await D.click('[data-testid=store-close]');
     await D.click('[data-testid=open-store]');
     await D.click('[data-testid=store-tab-gun]');
-    await D.waitForSelector('[data-testid=store-coins]:has-text("5")');
+    await until(D, () => (window.__lastShift.net?.account?.coins ?? 0) >= 5000, null, 15000);
     check('Six premium guns are for sale', (await D.locator('[data-testid^=item-wpn-]').count()) === 6);
     await D.screenshot({ path: `${SHOTS}/store-06-premium-guns.png` });
     const d0 = await coins(D);

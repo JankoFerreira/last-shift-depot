@@ -1,5 +1,6 @@
 // Hiding in battles: dig a foxhole and duck into it, or climb a tree and sit in the leaves.
-// H next to a tree climbs it; H next to a foxhole gets in; hold H on open ground to dig one.
+// H next to a tree grabs the trunk: W climbs, S climbs down, stop at any height. H next to a foxhole
+// gets in: W stands up to peek, S ducks right down. Hold H on open ground to dig one.
 // H or Space gets you out. Foxholes stay for the map, so anyone can use them.
 import * as THREE from 'three';
 import type { Battle } from './Battle';
@@ -8,10 +9,15 @@ import type { NetMsg } from '../Net';
 
 /** seconds of holding H to dig a foxhole */
 export const DIG_HOLE_TIME = 3;
-/** seconds to climb a tree */
-export const CLIMB_TIME = 1.2;
-/** how far below the ground you stand in a foxhole (eyes end up just above the grass) */
+/** climbing speed up or down a trunk, m/s */
+export const CLIMB_SPEED = 2.2;
+/** how far below the ground you stand in a foxhole by default (eyes just above the grass) */
 export const HOLE_SINK = 1.3;
+/** foxhole range: standing up to peek (chest out) … ducked right down (out of sight, can't see out) */
+export const HOLE_SINK_MIN = 0.85;
+export const HOLE_SINK_MAX = 1.9;
+/** how fast you rise or duck in a foxhole, m/s */
+const PEEK_SPEED = 1.6;
 /** in reach of a tree trunk / a foxhole */
 const TREE_REACH = 1.9;
 const HOLE_REACH = 2.2;
@@ -39,6 +45,10 @@ export class Hiding {
   holes: Hole[] = [];
   private tree: Tree | null = null;
   private hole: Hole | null = null;
+  /** feet height above the trunk base while on a tree */
+  treeH = 0;
+  /** how deep you stand in your foxhole */
+  sink = HOLE_SINK;
   /** where you sit while hidden */
   private spot = new THREE.Vector3();
   private climbFrom = new THREE.Vector3();
@@ -53,9 +63,13 @@ export class Hiding {
     return this.b.g;
   }
 
-  /** In a foxhole or up a tree. */
+  /** Top of the climb for a tree: up in the crown. */
+  private maxClimb(t: Tree) {
+    return (PERCH[t.kind] + 0.6) * t.s;
+  }
+  /** In a foxhole, or high enough up a tree to be in the leaves. */
   get hidden() {
-    return this.mode === 'hole' || this.mode === 'tree';
+    return this.mode === 'hole' || (this.mode === 'tree' && !!this.tree && this.treeH >= PERCH[this.tree.kind] * this.tree.s * 0.75);
   }
   /** Player physics is off (hidden, digging or climbing). */
   get frozen() {
@@ -63,7 +77,7 @@ export class Hiding {
   }
   /** What others are told about you. */
   get code(): 'h' | 't' | undefined {
-    return this.mode === 'hole' ? 'h' : this.mode === 'tree' ? 't' : undefined;
+    return this.mode === 'hole' ? 'h' : this.mode === 'tree' && this.hidden ? 't' : undefined;
   }
 
   // ---------------------------------------------------------------- what's in reach
@@ -104,9 +118,8 @@ export class Hiding {
   prompt() {
     const p = this.g.player.pos;
     if (this.mode === 'dig') return `Digging a foxhole… ${Math.round(this.progress * 100)}%`;
-    if (this.mode === 'climb') return 'Climbing…';
-    if (this.mode === 'hole') return 'In a foxhole · H or SPACE  Climb out';
-    if (this.mode === 'tree') return 'Up a tree · H or SPACE  Jump down';
+    if (this.mode === 'hole') return `In a foxhole${this.sink >= HOLE_SINK_MAX - 0.05 ? ' (ducked)' : ''} · W/S  Peek up / duck · H  Climb out`;
+    if (this.mode === 'tree') return `On a tree · ${this.treeH.toFixed(1)} m · W/S  Climb up / down · H  Jump down`;
     if (this.msgT > 0) return this.msg;
     if (this.g.battle?.vehicles.driving) return '';
     if (this.nearHole(p)) return 'H  Get in the foxhole';
@@ -143,9 +156,11 @@ export class Hiding {
         if (t) {
           this.tree = t;
           this.climbFrom.copy(p);
-          this.mode = 'climb';
-          this.progress = 0;
+          this.mode = 'tree';
+          this.treeH = Math.max(0.3, p.y - t.y);
+          this.spot.copy(this.perch(t, this.treeH));
           g.audio.play('stab', { volume: 0.4, rate: 0.7 });
+          g.emit(true);
           return true;
         }
         const why = this.cantDig(p);
@@ -182,26 +197,38 @@ export class Hiding {
         }
         return true;
       }
-      case 'climb': {
-        const t = this.tree!;
-        this.progress = Math.min(1, this.progress + dt / CLIMB_TIME);
-        const top = this.perch(t);
-        g.player.pos.lerpVectors(this.climbFrom, top, this.progress * this.progress);
-        g.player.vel.set(0, 0, 0);
-        if (this.progress >= 1) {
-          this.mode = 'tree';
-          this.spot.copy(top);
-          g.audio.play('stab', { volume: 0.3, rate: 1.3 });
-          g.emit(true);
-        }
-        return true;
-      }
+      case 'climb':
       case 'hole':
       case 'tree': {
         if (pressed || (canAct && inp.jumpPressed)) {
           inp.jumpPressed = false;
           this.leave(true);
           return false;
+        }
+        const up = canAct && inp.down('KeyW');
+        const down = canAct && inp.down('KeyS');
+        if (this.mode === 'tree' && this.tree) {
+          // climb up or down the trunk; let go to stay where you are
+          const t = this.tree;
+          const was = this.treeH;
+          if (up) this.treeH = Math.min(this.maxClimb(t), this.treeH + CLIMB_SPEED * dt);
+          if (down) {
+            this.treeH -= CLIMB_SPEED * dt;
+            if (this.treeH <= 0.15) {
+              this.leave(false);
+              return false;
+            }
+          }
+          if (this.treeH !== was && (this.digSoundT -= dt) <= 0) {
+            this.digSoundT = 0.35;
+            g.audio.play('stab', { volume: 0.2, rate: 0.9 + Math.random() * 0.3 });
+          }
+          this.spot.copy(this.perch(t, this.treeH));
+        } else if (this.mode === 'hole' && this.hole) {
+          // stand up to peek, or duck right down out of sight
+          if (up) this.sink = Math.max(HOLE_SINK_MIN, this.sink - PEEK_SPEED * dt);
+          if (down) this.sink = Math.min(HOLE_SINK_MAX, this.sink + PEEK_SPEED * dt);
+          this.spot.set(this.hole.x, this.hole.y - this.sink, this.hole.z);
         }
         g.player.pos.copy(this.spot);
         g.player.vel.set(0, 0, 0);
@@ -214,12 +241,12 @@ export class Hiding {
     return false;
   }
 
-  /** Where you sit in a tree: by the trunk, on the side you climbed from, inside the crown. */
-  private perch(t: Tree) {
+  /** Where you are on a tree: hugging the trunk on the side you climbed from, h metres up. */
+  private perch(t: Tree, h: number) {
     const dir = new THREE.Vector3(this.climbFrom.x - t.x, 0, this.climbFrom.z - t.z);
     if (dir.lengthSq() < 0.01) dir.set(1, 0, 0);
     dir.normalize().multiplyScalar(0.45 * t.s);
-    return new THREE.Vector3(t.x + dir.x, t.y + PERCH[t.kind] * t.s, t.z + dir.z);
+    return new THREE.Vector3(t.x + dir.x, t.y + h, t.z + dir.z);
   }
 
   private enterHole(h: Hole) {
@@ -227,7 +254,10 @@ export class Hiding {
     this.hole = h;
     this.mode = 'hole';
     this.progress = 0;
+    this.sink = HOLE_SINK;
     this.spot.set(h.x, h.y - HOLE_SINK, h.z);
+    // your own leafy clumps would be in your face: only others see them
+    for (const o of h.mesh.children) if (o.userData.bush) o.visible = false;
     g.player.pos.copy(this.spot);
     g.player.vel.set(0, 0, 0);
     g.audio.play('stab', { volume: 0.3, rate: 0.6 });
@@ -240,6 +270,7 @@ export class Hiding {
     const was = this.mode;
     this.mode = '';
     this.progress = 0;
+    if (this.hole) for (const o of this.hole.mesh.children) if (o.userData.bush) o.visible = true;
     if (was === 'hole' && this.hole) {
       // up and out, onto the lip of the hole in the direction you're facing
       const fwd = new THREE.Vector3(-Math.sin(g.player.yaw), 0, -Math.cos(g.player.yaw));
@@ -333,6 +364,7 @@ function foxholeMesh() {
     bmesh.position.set(Math.cos(a) * 1.0, 0.18, Math.sin(a) * 1.0);
     bmesh.scale.set(1.1, 0.8, 1.1);
     bmesh.castShadow = true;
+    bmesh.userData.bush = true;
     g.add(bmesh);
   }
   return g;

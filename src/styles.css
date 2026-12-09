@@ -506,3 +506,17 @@ kbd { font-family: var(--font); font-size: 13px; color: var(--ink); border: 1px 
 .fcard .gold { color: #ffcf4a; }
 .title-chip { display: inline-block; font: 700 9px/1 var(--mono, monospace); letter-spacing: 0.1em; text-transform: uppercase; padding: 2px 5px; margin-right: 6px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); color: #d8dde4; vertical-align: middle; }
 .title-chip.gold { background: #4a3500; color: #ffd24a; box-shadow: 0 0 8px rgba(255, 178, 26, 0.6); }
+.daily { margin-left: 8px; font: 700 11px var(--mono, monospace); letter-spacing: 0.06em; color: #8a93a0; white-space: nowrap; }
+button.daily.ready { padding: 4px 9px; background: #ffcf4a; color: #1a1300; border: 0; border-radius: 3px; cursor: pointer; box-shadow: 0 0 10px rgba(255, 207, 74, 0.6); animation: dailyPulse 1.6s ease-in-out infinite; }
+@keyframes dailyPulse { 50% { box-shadow: 0 0 2px rgba(255, 207, 74, 0.2); } }
+.chest-row { margin-top: 14px; padding: 10px 12px; border: 1px solid rgba(255, 207, 74, 0.25); border-radius: 4px; background: rgba(255, 207, 74, 0.05); display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; }
+.chest-row span { font: 700 12px var(--mono, monospace); letter-spacing: 0.08em; }
+.chest-row span b { color: #ffcf4a; font-size: 16px; margin-left: 4px; }
+.chest-row small { grid-column: 1; color: #8a93a0; font-size: 11px; }
+.chest-row button { grid-row: 1 / span 2; grid-column: 2; }
+em.locked { font-style: normal; font: 700 10px var(--mono, monospace); letter-spacing: 0.06em; color: #8a93a0; background: rgba(255, 255, 255, 0.05); padding: 6px 8px; border-radius: 3px; text-align: center; }
+.ammo-card { display: flex; flex-direction: column; }
+.ammo-card .sitem { flex: 1; }
+.proscons { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; font: 500 11px var(--mono, monospace); }
+.proscons .pro { color: #4dff8f; }
+.proscons .con { color: #ff8a64; }

@@ -312,8 +312,8 @@ try {
   await until(B, () => window.__lastShift.battle.treasures.some((t) => t.dug), null, 60000);
   await B.keyboard.up('KeyE');
   await until(A, () => window.__lastShift.battle.treasures.some((t) => t.dug), null, 10000);
-  await until(B, () => window.__lastShift.battle.bonus >= 18, null, 10000);
-  check('Digging up treasure pays +15 and it’s gone for everyone', true, `B bonus ${await st(B, () => window.__lastShift.battle.bonus)}`);
+  await until(B, () => (window.__lastShift.profile?.equipped.chests ?? 0) >= 1, null, 15000);
+  check('Digging up treasure gives a treasure chest and it’s gone for everyone', true, `B chests ${await st(B, () => window.__lastShift.profile?.equipped.chests)}`);
   // ---------------------------------------------------------------- a dropped gun keeps its upgrades
   await st(A, () => {
     const g = window.__lastShift;

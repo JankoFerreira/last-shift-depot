@@ -116,8 +116,12 @@ try {
   check('Next to a tree it offers to climb', /Climb the tree/.test(await st(A, () => window.__lastShift.battle.prompt())), await st(A, () => window.__lastShift.battle.prompt()));
   await A.keyboard.press('KeyH');
   await until(A, () => window.__lastShift.battle.hiding.mode === 'tree', null, 40000);
+  // climb up into the leaves (hold W)
+  await A.keyboard.down('KeyW');
+  await until(A, () => window.__lastShift.battle.hiding.hidden, null, 90000);
+  await A.keyboard.up('KeyW');
   const up = await st(A, () => { const g = window.__lastShift; return { y: g.player.pos.y - g.world.heightAt(g.player.pos.x, g.player.pos.z), code: g.battle.hiding.code }; });
-  check('H climbs the tree and you sit up in the leaves', up.y > 2.5 && up.code === 't', JSON.stringify(up));
+  check('H grabs the tree, W climbs up into the leaves', up.y > 2.5 && up.code === 't', JSON.stringify(up));
   await place(B, tree.x + 1.1, tree.z + 9, 0);
   await st(B, () => { window.__lastShift.player.pitch = 0.3; });
   await until(B, (id) => window.__lastShift.remotes.get(id).hiding === 't', aId, 30000);

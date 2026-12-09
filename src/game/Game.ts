@@ -29,6 +29,7 @@ import { attTier, ATT_GUNS } from './attachments';
 import { COS_BY_ID, MASTERY_CAMOS, MASTERY_GUNS, MASTERY_LEVELS } from './extras';
 import { PREMIUM_SWAP_PRICE, STORE_BY_ID, UPGRADES, UpgradeId } from './store';
 import { StatBatch, type ScoreRow } from './stats';
+import { AMMO, SPLASH_R, SPLASH_SHARE, type AmmoId } from './ammo';
 import { ARMOR_REFILL_PRICE, BARE_ARMOR, HELMETS, VESTS, armorHit, type ArmorState, type HelmetId, type VestId } from './armor';
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'intermission' | 'victory' | 'gameover';
@@ -567,6 +568,14 @@ export class Game {
           this.refreshAccount();
         }
       }
+      if (d.t === 'chest') {
+        if (d.practice) this.upNote('Treasure! (No chests in practice battles)');
+        else {
+          this.coinNote(`TREASURE CHEST FOUND · ${d.total} TO OPEN IN THE STORE`);
+          this.audio.play('coin', { volume: 0.9 });
+          this.refreshAccount();
+        }
+      }
       if (d.t === 'scores') {
         this.scores = d.scores as ScoreRow[];
         this.emit(true);
@@ -576,6 +585,8 @@ export class Game {
         // the last few shots may not have reached the server yet
         this.flushStats();
         setTimeout(() => this.net?.serverMsg({ t: 'scores' }), 900);
+        // the match was cut short on the server (someone left): end it here too
+        if (this.battle && this.battle.phase !== 'over') this.battle.forfeitEnd(String(d.id), String(d.name), String(d.why || ''));
         const bonus = ((d.bonus as Record<string, number>) || {})[this.localId] || 0;
         const mine = ((d.placings as { id: string; place: number; prize: number; paid: number }[]) || []).find((p) => p.id === this.localId);
         if (this.battle) {
@@ -631,7 +642,7 @@ export class Game {
         if (!r || this.state === 'menu') break;
         const m = r.muzzle();
         if (d.w === 'arc') this.effects.beam(m, fromV3(d.e as V3));
-        else this.effects.tracer(m, fromV3(d.e as V3), this.tracerColor(this.net?.looksOf(from).tracer));
+        else this.effects.tracer(m, fromV3(d.e as V3), this.remotes.get(from)?.ammo === 'inc' ? 0xff7a1a : this.tracerColor(this.net?.looksOf(from).tracer));
         this.effects.sparksAt(m, 0xffc070, 2);
         const w = WEAPONS[(d.w as WeaponId) || 'rifle'];
         this.audio.play(w.sound, { pos: m, volume: 0.6, reverb: 0.4, detune: 0.04 });
@@ -815,7 +826,7 @@ export class Game {
     this.audio.play('hit', { volume: 0.7 });
   }
   /** Damage the local player. `silent` is for damage over time (lava): no invulnerability window. */
-  hurt(dmg: number, from: THREE.Vector3, knock: THREE.Vector3, by = '', silent = false, kind: '' | 'head' | 'blast' = '') {
+  hurt(dmg: number, from: THREE.Vector3, knock: THREE.Vector3, by = '', silent = false, kind: '' | 'head' | 'blast' = '', ammo?: AmmoId) {
     if (this.battle && by) this.battle.lastAttacker = by;
     if (silent) {
       if (this.dead || this.dying || this.debug.invulnerable) return;
@@ -824,7 +835,7 @@ export class Game {
       if (this.player.health <= 0) this.die();
       return;
     }
-    this.onLocalHit(dmg, from, knock, kind);
+    this.onLocalHit(dmg, from, knock, kind, ammo);
   }
 
   // ---------------------------------------------------------------- stats
@@ -1375,7 +1386,12 @@ export class Game {
     this.muzzleLight.position.copy(muzzle);
     this.muzzleLight.intensity = 30 * Math.min(1.6, def.flashScale);
     this.muzzleFresh = true;
-    const dmgMul = (this.overdriveT > 0 ? 1.5 : 1) * this.vm.damageMul;
+    const ammo = this.vm.ammoOf(def.id);
+    const AD = ammo ? AMMO[ammo] : null;
+    // special rounds: overall damage, plus the hollow-point bonus on things with no armour (robots, drones, animals)
+    const dmgMul = (this.overdriveT > 0 ? 1.5 : 1) * this.vm.damageMul * (AD?.dmg ?? 1) * (AD?.bare ?? 1);
+    const pvpAmmo = AD?.dmg ?? 1;
+    const tracerCol = AD?.tracer ?? this.tracerColor(this.profile?.equipped.tracer);
 
     let anyHit = false;
     let anyKill = false;
@@ -1427,18 +1443,18 @@ export class Game {
           anyHit = true;
           const hp = origin.clone().addScaledVector(dir, aHit.dist);
           this.effects.sparksAt(hp, 0xb02020, 4);
-          if (pI < 3) this.effects.tracer(muzzle, hp, this.tracerColor(this.profile?.equipped.tracer));
+          if (pI < 3) this.effects.tracer(muzzle, hp, tracerCol);
           if (!firstEnd) firstEnd = hp;
           continue;
         }
         if (pHit) {
           const fall = pHit.dist > def.range * 0.4 ? Math.max(0.35, 1 - (pHit.dist - def.range * 0.4) / (def.range * 0.6)) : 1;
-          pvp.set(pHit.id, (pvp.get(pHit.id) ?? 0) + def.damage * (PVP_SCALE[def.id] ?? 1) * fall * (pHit.head ? (def.id === 'needle' ? 2.4 : 1.8) : 1));
+          pvp.set(pHit.id, (pvp.get(pHit.id) ?? 0) + def.damage * pvpAmmo * (PVP_SCALE[def.id] ?? 1) * fall * (pHit.head ? (def.id === 'needle' ? 2.4 : 1.8) : 1));
           anyHit = true;
           anyHead ||= pHit.head;
           const hp = origin.clone().addScaledVector(dir, pHit.dist);
           this.effects.sparksAt(hp, 0xff4040, 4);
-          if (pI < 3) this.effects.tracer(muzzle, hp, this.tracerColor(this.profile?.equipped.tracer));
+          if (pI < 3) this.effects.tracer(muzzle, hp, tracerCol);
           if (!firstEnd) firstEnd = hp;
           continue;
         }
@@ -1482,12 +1498,25 @@ export class Game {
       const end = origin.clone().addScaledVector(dir, Math.min(endDist, def.range));
       if (!firstEnd) firstEnd = end;
       if (def.id === 'arc') this.effects.beam(muzzle, end);
-      else if (pI < 3) this.effects.tracer(muzzle, end, this.tracerColor(this.profile?.equipped.tracer));
+      else if (pI < 3) this.effects.tracer(muzzle, end, tracerCol);
     }
     if (firstEnd && this.coop) this.net!.all({ t: 'shot', e: v3(firstEnd), w: def.id, q: quiet ? 1 : 0 });
     for (const [id, dmg] of pvp) {
-      this.net!.to(id, { t: 'bhit', dmg: +dmg.toFixed(1), head: anyHead, w: def.id, f: v3(origin) });
+      this.net!.to(id, { t: 'bhit', dmg: +dmg.toFixed(1), head: anyHead, w: def.id, f: v3(origin), am: ammo });
       this.pvpHitAt.set(id, performance.now());
+    }
+    // explosive tips: the round bursts where it hits and splashes anyone close by
+    if (ammo === 'exp' && firstEnd && this.battle) {
+      this.effects.explosion(firstEnd, false, 0xffa040);
+      this.audio.play('grenadeBoom', { pos: firstEnd, volume: 0.3, rate: 1.7 });
+      for (const rp of this.remotes.values()) {
+        if (!rp.alive || pvp.has(rp.id)) continue;
+        const d = rp.pos.clone().setY(rp.pos.y + 1).distanceTo(firstEnd);
+        if (d > SPLASH_R) continue;
+        const splash = def.damage * (PVP_SCALE[def.id] ?? 1) * SPLASH_SHARE * (1 - d / (SPLASH_R * 1.5));
+        this.net!.to(rp.id, { t: 'bhit', dmg: +splash.toFixed(1), head: false, w: def.id, f: v3(firstEnd), am: 'exp', splash: 1 });
+        this.pvpHitAt.set(rp.id, performance.now());
+      }
     }
     if (anyHit) {
       this.hits++;
@@ -1573,6 +1602,8 @@ export class Game {
     this.vm.setSkin(gs ?? null);
     this.vm.setCamos(Object.fromEntries(Object.entries(p?.equipped.gcamo ?? {}).filter(([, l]) => l > 0).map(([gun, l]) => [gun, MASTERY_CAMOS[l]])));
     this.vm.setOwned(p?.equipped.att);
+    this.vm.setAmmo(p?.equipped.ammo, p?.owned ?? []);
+    this.vm.kills = p?.equipped.mastery ?? {};
   }
 
   upMenu = false;
@@ -1852,10 +1883,10 @@ export class Game {
     else this.net?.to(id, { t: 'dmg', a: +dmg.toFixed(1), f: v3(from), k: v3(knock) });
   }
 
-  private onLocalHit(dmg: number, from: THREE.Vector3, knock: THREE.Vector3, kind: '' | 'head' | 'blast' = '') {
+  private onLocalHit(dmg: number, from: THREE.Vector3, knock: THREE.Vector3, kind: '' | 'head' | 'blast' = '', ammo?: AmmoId) {
     if (this.invulnT > 0 || this.dying || this.dead || this.state === 'menu' || this.state === 'intermission') return;
     if (!this.debug.invulnerable) {
-      const r = armorHit(this.armorS, this.vest, this.helmet, dmg, this.player.health, kind);
+      const r = armorHit(this.armorS, this.vest, this.helmet, dmg, this.player.health, kind, ammo ? AMMO[ammo] : null);
       if (r.absorbed > 0) this.audio.play('clang', { volume: 0.35, rate: 1.4 });
       if (r.saved) {
         this.popupText('PLATES SHATTERED!');
@@ -2046,6 +2077,8 @@ export class Game {
       dr: this.battle?.calls.dronePos(),
       em: this.battle?.emote ? this.battle.emote.kind : undefined,
       hd: this.battle?.hiding.code,
+      fi: this.battle && this.battle.burnT > 0 ? 1 : undefined,
+      am: this.vm.ammoOf(this.vm.id),
       ti: this.profile?.equipped.title || undefined,
       av: this.vest?.code,
       ar: this.armorS.armor > 0 ? +(this.armorS.armor / this.armorMax).toFixed(2) : undefined,
@@ -2253,7 +2286,11 @@ export class Game {
       }
     }
 
-    for (const r of this.remotes.values()) r.update(dt, this.time, this.camera.position);
+    for (const r of this.remotes.values()) {
+      r.update(dt, this.time, this.camera.position);
+      // players on fire (incendiary rounds)
+      if (r.burning && r.alive && Math.random() < dt * 14) this.effects.trail(r.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.4 + Math.random() * 1.3, (Math.random() - 0.5) * 0.5)), Math.random() < 0.5 ? 0xff7a1a : 0xffc04a, 0.25);
+    }
 
     if (b) {
       // battle: no enemy waves in the daytime (night raiders arrive in a later update)

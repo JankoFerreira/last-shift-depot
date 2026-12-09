@@ -10,7 +10,7 @@ import { D1Shim } from './auth/d1';
 import { STORE_BY_ID, STARTING_COINS, type Profile } from '../src/game/store';
 import { ATT_GUNS, ATT_TIERS, attId, type AttKind } from '../src/game/attachments';
 import { MAX_KILL_DIST, STAT_CAPS, emptyCareer, kd, pct, type Career, type StatMsg } from '../src/game/stats';
-import { FRESH_COINS } from '../src/game/extras';
+import { CHEST_COINS, DAILY_REWARD, FRESH_COINS, dayStart, nextDay } from '../src/game/extras';
 import { COS_BY_ID, CRATE_PRICE, MASTERY_GUNS, MASTERY_LEVELS, masteryLevel } from '../src/game/extras';
 import { STORE } from '../src/game/store';
 // bundled as text by esbuild (see the build:server script)
@@ -20,7 +20,8 @@ const PRIMARY_IDS = ['smg', 'shotgun', 'rifle', 'marksman'];
 
 // battle rules the WebSocket server (server/index.mjs) needs
 export { BATTLE_ENTRY, bonusCap, callPrice, prizesFor } from '../src/game/extras';
-export { ARMOR_REFILL_PRICE } from '../src/game/armor';
+export { ARMOR_REFILL_PRICE, armorHit, VESTS, HELMETS } from '../src/game/armor';
+export { AMMO } from '../src/game/ammo';
 export { PREMIUM_SWAP_PRICE, UPGRADES } from '../src/game/store';
 
 export function createApp(dataDir: string) {
@@ -101,6 +102,8 @@ export function createApp(dataDir: string) {
         armor: eq.armor || '',
         helmet: eq.helmet || '',
         title: eq.title || '',
+        chests: Math.max(0, Math.floor(Number(eq.chests) || 0)),
+        ammo: eq.ammo && typeof eq.ammo === 'object' ? eq.ammo : {},
         gcamo: eq.gcamo && typeof eq.gcamo === 'object' ? eq.gcamo : {},
         mastery: eq.mastery && typeof eq.mastery === 'object' ? eq.mastery : {},
       },
@@ -381,11 +384,14 @@ export function createApp(dataDir: string) {
     if (!def) return c.json({ error: 'No such item' }, 400);
     if (def.crate) return c.json({ error: 'Only in mystery crates' }, 400);
     if (me.owned.includes(def.id)) return c.json({ error: 'You already own that' }, 409);
+    // better attachments and special rounds unlock with kills on that gun
+    if (def.kills && def.weapon && (me.equipped.mastery[def.weapon] ?? 0) < def.kills)
+      return c.json({ error: `Get ${def.kills} kills with that gun to unlock it (you have ${me.equipped.mastery[def.weapon] ?? 0})` }, 400);
     if (!addCoins(me.id, -def.price, `store:${def.id}`)) return c.json({ error: 'Not enough coins' }, 400);
     DB.prepare('UPDATE game_profiles SET owned = ? WHERE user_id = ?').bind(JSON.stringify([...me.owned, def.id]), me.id).runSync();
     // wear it straight away (attachments go on their gun)
     const eq: Record<string, unknown> =
-      def.kind === 'gun' ? { ...me.equipped, fav: def.weapon! } : def.kind === 'cosmetic' ? { ...me.equipped, [def.slot!]: def.id } : def.kind === 'vehicle' || def.kind === 'variant' ? { ...me.equipped } : def.kind === 'att' ? { ...me.equipped, att: { ...me.equipped.att, [def.weapon!]: { ...(me.equipped.att[def.weapon!] ?? {}), [def.att!]: def.tier } } } : { ...me.equipped, [def.kind]: def.id };
+      def.kind === 'gun' ? { ...me.equipped, fav: def.weapon! } : def.kind === 'cosmetic' ? { ...me.equipped, [def.slot!]: def.id } : def.kind === 'vehicle' || def.kind === 'variant' ? { ...me.equipped } : def.kind === 'ammo' ? { ...me.equipped, ammo: { ...me.equipped.ammo, [def.weapon!]: def.ammo! } } : def.kind === 'att' ? { ...me.equipped, att: { ...me.equipped.att, [def.weapon!]: { ...(me.equipped.att[def.weapon!] ?? {}), [def.att!]: def.tier } } } : { ...me.equipped, [def.kind]: def.id };
     DB.prepare('UPDATE game_profiles SET equipped = ? WHERE user_id = ?').bind(JSON.stringify(eq), me.id).runSync();
     return c.json(profile(me.id));
   });
@@ -402,6 +408,16 @@ export function createApp(dataDir: string) {
       if (t) cur[kind] = t;
       else delete cur[kind];
       eq.att = { ...eq.att, [gun]: cur };
+      DB.prepare('UPDATE game_profiles SET equipped = ? WHERE user_id = ?').bind(JSON.stringify(eq), me.id).runSync();
+      return c.json(profile(me.id));
+    }
+    if (slot === 'ammo') {
+      // load special rounds you own into a gun ('' for standard)
+      if (!gun || (item && !me.owned.includes(`ammo-${gun}-${item}`))) return c.json({ error: 'You don’t own that' }, 400);
+      const cur = { ...eq.ammo };
+      if (item) cur[gun] = item as never;
+      else delete cur[gun];
+      eq.ammo = cur;
       DB.prepare('UPDATE game_profiles SET equipped = ? WHERE user_id = ?').bind(JSON.stringify(eq), me.id).runSync();
       return c.json(profile(me.id));
     }
@@ -422,6 +438,21 @@ export function createApp(dataDir: string) {
     DB.prepare('UPDATE game_profiles SET equipped = ? WHERE user_id = ?').bind(JSON.stringify(eq), me.id).runSync();
     return c.json(profile(me.id));
   });
+  // ---------------------------------------------------------------- daily reward
+  const dailyClaimed = (userId: string, now = Date.now()) =>
+    !!DB.db.prepare("SELECT 1 FROM game_ledger WHERE user_id = ? AND reason = 'daily' AND at >= ? LIMIT 1").get(userId, dayStart(now));
+  game.get('/daily', (c) => {
+    const now = Date.now();
+    return c.json({ ready: !dailyClaimed(c.get('user').id, now), amount: DAILY_REWARD, next: nextDay(now), now });
+  });
+  game.post('/daily', (c) => {
+    const id = c.get('user').id;
+    const now = Date.now();
+    if (dailyClaimed(id, now)) return c.json({ error: 'Already claimed today', next: nextDay(now), now }, 400);
+    addCoins(id, DAILY_REWARD, 'daily');
+    return c.json({ ok: true, amount: DAILY_REWARD, profile: profile(id), next: nextDay(now), now });
+  });
+
   // ---------------------------------------------------------------- mystery crates
   /** What a crate can give: coins (sometimes a jackpot), or something you don't own yet. */
   game.post('/crate', (c) => {
@@ -445,6 +476,38 @@ export function createApp(dataDir: string) {
       const won = prize.id;
       DB.prepare('UPDATE game_profiles SET owned = ? WHERE user_id = ?').bind(JSON.stringify([...me.owned, won]), me.id).runSync();
     }
+    return c.json({ prize, profile: profile(me.id) });
+  });
+
+  // ---------------------------------------------------------------- treasure chests
+  const setEquipped = (userId: string, patch: Record<string, unknown>) => {
+    const row = DB.db.prepare('SELECT equipped FROM game_profiles WHERE user_id = ?').get(userId) as { equipped: string } | undefined;
+    if (!row) return;
+    DB.db.prepare('UPDATE game_profiles SET equipped = ? WHERE user_id = ?').run(JSON.stringify({ ...JSON.parse(row.equipped || '{}'), ...patch }), userId);
+  };
+  /** A chest from battle treasure (the game server calls this). Returns how many you have. */
+  const addChest = (userId: string) => {
+    const me = profile(userId);
+    if (!me) return 0;
+    const n = me.equipped.chests + 1;
+    setEquipped(userId, { chests: n });
+    return n;
+  };
+  /** Open a chest: coins, an attachment, a gun skin or a skin (never something you own). */
+  game.post('/chest', (c) => {
+    const me = profile(c.get('user').id)!;
+    if (me.equipped.chests < 1) return c.json({ error: 'No chests to open' }, 400);
+    setEquipped(me.id, { chests: me.equipped.chests - 1 });
+    const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+    const notOwned = (pred: (i: (typeof STORE)[number]) => boolean) => STORE.filter((i) => pred(i) && !me.owned.includes(i.id) && !i.crate);
+    const r = Math.random();
+    let prize: { type: 'coins'; coins: number; rarity: string } | { type: 'item'; id: string; rarity: string } = { type: 'coins', coins: pick(CHEST_COINS), rarity: 'common' };
+    const give = (list: (typeof STORE)[number][], rarity: string) => (list.length ? (prize = { type: 'item', id: pick(list).id, rarity }) : null);
+    if (r < 0.25) give(notOwned((i) => i.kind === 'att'), 'rare') ?? (prize = { type: 'coins', coins: 300, rarity: 'rare' });
+    else if (r < 0.45) give(notOwned((i) => i.kind === 'gunskin'), 'rare') ?? (prize = { type: 'coins', coins: 250, rarity: 'rare' });
+    else if (r < 0.65) give(notOwned((i) => i.kind === 'skin'), 'uncommon') ?? (prize = { type: 'coins', coins: 200, rarity: 'uncommon' });
+    if (prize.type === 'coins') addCoins(me.id, prize.coins, 'chest');
+    else DB.prepare('UPDATE game_profiles SET owned = ? WHERE user_id = ?').bind(JSON.stringify([...me.owned, prize.id]), me.id).runSync();
     return c.json({ prize, profile: profile(me.id) });
   });
 
@@ -482,5 +545,5 @@ export function createApp(dataDir: string) {
     return { kills, level: masteryLevel(kills), up };
   };
 
-  return { listener, userFromCookie, profile, addCoins, addWin, addMasteryKill, addMatch, addStatBatch, addDeath, db: DB };
+  return { listener, userFromCookie, profile, addCoins, addWin, addChest, addMasteryKill, addMatch, addStatBatch, addDeath, db: DB };
 }

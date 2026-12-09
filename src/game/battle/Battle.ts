@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PLATE_PICKUP } from '../armor';
+import { BURN_DPS, BURN_TIME, type AmmoId } from '../ammo';
 import { setBattleCamo } from '../RemotePlayers';
 import { Hiding } from './Hiding';
 import { ATT_GUNS, ATT_KINDS, type AttSet } from '../attachments';
@@ -163,6 +164,11 @@ export class Battle {
   private target: { x: number; z: number; ok: boolean } | null = null;
   rootT = 0;
   slowT = 0;
+  /** burning from incendiary rounds: seconds left, and who set you alight */
+  burnT = 0;
+  private burnBy = '';
+  private burnTick = 0;
+  private barbT = 0;
   spawnPos = new THREE.Vector3();
   matchT = 0;
   lives = LIVES;
@@ -378,6 +384,31 @@ export class Battle {
         g.net?.all({ t: 'trap', id: t.id });
         this.springTrap(t, this.me);
       }
+      // burning (incendiary rounds): damage every half second; water puts it out
+      if (this.burnT > 0) {
+        this.burnT -= dt;
+        if (this.wading) this.burnT = 0;
+        if ((this.burnTick -= dt) <= 0) {
+          this.burnTick = 0.5;
+          this.lastAttacker = this.burnBy;
+          g.effects.trail(p.clone().setY(p.y + 1), 0xff7a1a, 0.4);
+          g.hurt(BURN_DPS * 0.5, p.clone(), new THREE.Vector3(), this.burnBy, true);
+        }
+      }
+      // barbed wire: crawl through it and it cuts you
+      const bw = this.placeables.inBarbed(p);
+      if (bw) {
+        this.slowT = Math.max(this.slowT, 0.25);
+        if ((this.barbT -= dt) <= 0) {
+          this.barbT = 0.5;
+          const by = bw.owner !== this.me ? bw.owner : '';
+          if (by) {
+            this.lastAttacker = by;
+            this.lastWeapon = '';
+          }
+          g.hurt(5, p.clone(), new THREE.Vector3(), by);
+        }
+      } else this.barbT = 0;
       // radar sweep: everyone's position on the map every 30 seconds
       this.radarT -= dt;
       if (this.radarT <= 0) {
@@ -679,7 +710,13 @@ export class Battle {
         this.lastHead = !!d.head;
         const f = new THREE.Vector3(...(d.f as V3));
         const knock = g.player.pos.clone().sub(f).setY(0).normalize().multiplyScalar(1.5);
-        g.hurt(d.dmg as number, f, knock, from, false, d.head ? 'head' : '');
+        g.hurt(d.dmg as number, f, knock, from, false, d.head ? 'head' : d.splash ? 'blast' : '', d.am as AmmoId | undefined);
+        // incendiary rounds set you on fire
+        if (d.am === 'inc' && !g.dead) {
+          if (this.burnT <= 0) g.popupText('YOU’RE ON FIRE');
+          this.burnT = BURN_TIME;
+          this.burnBy = from;
+        }
         break;
       }
       case 'hole':
@@ -784,6 +821,13 @@ export class Battle {
     this.end(winner, name);
   }
 
+  /** The server ended the match early (someone left): wrap up with its winner. */
+  forfeitEnd(winner: string, name: string, why: string) {
+    if (this.phase === 'over') return;
+    if (why) this.log(why);
+    this.end(winner, name);
+  }
+
   private end(winner: string, name: string) {
     if (this.phase === 'over') return;
     this.phase = 'over';
@@ -807,7 +851,7 @@ export class Battle {
     const g = this.g;
     const inp = g.input;
     for (let i = 0; i < SHOP.length; i++) {
-      if (inp.pressed.has(`Digit${i + 1}`)) this.shopSel = this.shopSel === SHOP[i].id ? null : SHOP[i].id;
+      if (inp.pressed.has(`Digit${(i + 1) % 10}`)) this.shopSel = this.shopSel === SHOP[i].id ? null : SHOP[i].id;
     }
     if (inp.pressed.has('KeyR')) this.shopRot = (this.shopRot + 1) % 4;
     if (inp.pressed.has('KeyQ') || inp.pressed.has('Escape')) this.shopSel = null;
@@ -1251,7 +1295,7 @@ export class Battle {
               msg: this.shopMsg,
               placed: this.myOrder.length,
               max: MAX_PLACED,
-              items: SHOP.map((it, i) => ({ id: it.id, name: it.name, price: it.price, blurb: it.blurb, key: String(i + 1) })),
+              items: SHOP.map((it, i) => ({ id: it.id, name: it.name, price: it.price, blurb: it.blurb, key: String((i + 1) % 10) })),
             }
           : null,
       map: this.mapMode,

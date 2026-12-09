@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { BATTLE_ENTRY, bonusCap, callPrice, createApp, prizesFor } from '../server-dist/app.mjs';
+import { AMMO, BATTLE_ENTRY, VESTS, armorHit, bonusCap, callPrice, createApp, prizesFor } from '../server-dist/app.mjs';
 
 const results = [];
 const check = (name, ok, info = '') => {
@@ -26,6 +26,14 @@ check('3 players: 1st doubles, 2nd gets the entry back, 3rd gets nothing', prize
 check('4 players: 2.2× / 1.3× / 0.5× / nothing', prizesFor(4, 1000).join(',') === '2200,1300,500,0');
 check('Bonuses are capped by the entry (and 100)', bonusCap(250) === 50 && bonusCap(3000) === 100 && bonusCap(0) === 0);
 check('The same call-in costs 50% more each time in a match', [0, 1, 2].map((n) => callPrice(40, n)).join(',') === '40,60,90');
+
+// ---------------------------------------------------------------- special rounds against armour
+const hitWith = (ammo, armor, dmg, hp = 100) => { const st = { armor, plates: armor > 0, helm: 0 }; return armorHit(st, armor ? VESTS['armor-plate'] : null, null, dmg, hp, '', ammo ? AMMO[ammo] : null); };
+check('Hollow points do +25% to a player with no armour', Math.round(hitWith('hp', 0, 40).health) === 50);
+check('…but armour soaks more of them', hitWith('hp', 100, 40).health < hitWith(null, 100, 40).health);
+check('Armour-piercing goes through armour', hitWith('ap', 100, 40).health > hitWith(null, 100, 40).health);
+check('…and ceramic plates can’t stop an armour-piercing kill shot', hitWith('ap', 100, 400).health >= 100 && hitWith(null, 100, 400).saved === true);
+check('Every special round has a drawback', Object.values(AMMO).every((a) => a.con && (a.dmg < 1 || a.armorSoak > 1 || a.mag < 1 || a.rate > 1 || a.tracer)));
 
 // ---------------------------------------------------------------- the season reset
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-season-'));

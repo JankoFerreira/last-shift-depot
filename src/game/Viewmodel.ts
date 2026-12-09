@@ -1,3 +1,4 @@
+import { AMMO, ATT_TIER_KILLS, ammoId, type AmmoId } from './ammo';
 import * as THREE from 'three';
 import { muzzleTexture } from './textures';
 import { paintWeapon, SkinColors } from './skins';
@@ -148,7 +149,17 @@ export class Viewmodel {
   magOf(id: WeaponId) {
     const base = WEAPONS[id].magSize;
     if (base <= 1) return base;
-    return Math.round(base * ATT_EFFECT.mag[this.attOf(id).mag ?? 0]);
+    const am = this.ammoOf(id);
+    return Math.max(1, Math.round(base * ATT_EFFECT.mag[this.attOf(id).mag ?? 0] * (am ? AMMO[am].mag : 1)));
+  }
+  /** special rounds loaded per gun (from the profile, only ones you own) */
+  private ammoSel: Record<string, AmmoId> = {};
+  setAmmo(sel: Record<string, AmmoId> | undefined, owned: string[]) {
+    this.ammoSel = {};
+    for (const [gun, a] of Object.entries(sel ?? {})) if (owned.includes(ammoId(gun, a))) this.ammoSel[gun] = a;
+  }
+  ammoOf(id: WeaponId): AmmoId | undefined {
+    return this.ammoSel[id];
   }
   get magSize() {
     return this.magOf(this.id);
@@ -176,10 +187,12 @@ export class Viewmodel {
   }
 
   /** The next tier this gun can take for an attachment (0 = maxed or not allowed). */
+  /** kills per gun (better tiers unlock with kills) */
+  kills: Record<string, number> = {};
   nextTier(kind: AttKind, id: WeaponId = this.id) {
     const allowed = ATT_GUNS[id]?.[kind] ?? [];
     const cur = this.attOf(id)[kind] ?? 0;
-    return allowed.find((t) => t > cur) ?? 0;
+    return allowed.find((t) => t > cur && (ATT_TIER_KILLS[t] ?? 0) <= (this.kills[id] ?? 0)) ?? 0;
   }
 
   /** Fit the next tier of an attachment for this match. */
@@ -515,7 +528,7 @@ export class Viewmodel {
       return 'fired';
     }
     if (!this.overdrive) this.ammo[this.id]--;
-    this.cooldown = (60 / d.rpm) * (this.overdrive ? 0.7 : 1);
+    this.cooldown = (60 / d.rpm) * (this.overdrive ? 0.7 : 1) * (this.ammoSel[this.id] ? AMMO[this.ammoSel[this.id]].rate : 1);
     const adsMul = 1 - this.adsT * 0.55;
     this.kickZ.v += d.kickZ * adsMul;
     this.kickRot.v += d.kickRot * adsMul;

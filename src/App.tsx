@@ -550,6 +550,7 @@ export default function App() {
                   <span className="coins" data-testid="coins-top">
                     ◉ {hud?.account?.coins ?? '…'}
                   </span>
+                  <DailyReward onClaim={() => g().refreshAccount()} />
                   <button data-testid="open-store" onClick={() => setShowStore(true)}>
                     STORE
                   </button>
@@ -1099,5 +1100,52 @@ export default function App() {
         </div>
       )}
     </div>
+  );
+}
+
+/** 200 free coins once a day (midnight South African time). */
+function DailyReward({ onClaim }: { onClaim: () => void }) {
+  const [st, setSt] = useState<{ ready: boolean; amount: number; next: number; skew: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const load = () =>
+    fetch('/api/game/daily', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setSt({ ready: d.ready, amount: d.amount, next: d.next, skew: d.now - Date.now() }))
+      .catch(() => {});
+  useEffect(() => {
+    load();
+    const t = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    if (st && !st.ready && st.next - (now + st.skew) <= 0) load();
+  }, [now, st]);
+  if (!st) return null;
+  if (st.ready)
+    return (
+      <button
+        className="daily ready"
+        data-testid="daily"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          const r = await fetch('/api/game/daily', { method: 'POST', credentials: 'include' }).catch(() => null);
+          const d = r ? await r.json().catch(() => null) : null;
+          setBusy(false);
+          if (d) setSt({ ready: false, amount: st.amount, next: d.next, skew: d.now - Date.now() });
+          onClaim();
+        }}
+      >
+        🎁 DAILY +{st.amount}
+      </button>
+    );
+  const left = st.next - (now + st.skew);
+  const h = Math.max(0, Math.floor(left / 3600000));
+  const m = Math.max(0, Math.floor((left % 3600000) / 60000));
+  return (
+    <span className="daily" data-testid="daily-wait" title="Your next daily reward">
+      🎁 {h}h {m}m
+    </span>
   );
 }
