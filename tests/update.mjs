@@ -122,6 +122,7 @@ try {
   const code = (await A.locator('[data-testid=room]').innerText()).trim();
   await A.click('[data-testid=room-battle]');
   await A.click('[data-testid=field-farm]');
+  await A.click('[data-testid=bet-250]');
   const B = await open(`&room=${code}`);
   await signUp(B, NB);
   await B.waitForSelector('[data-testid=join-room]');

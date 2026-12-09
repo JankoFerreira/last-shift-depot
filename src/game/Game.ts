@@ -130,6 +130,7 @@ export interface HudState {
   roomEntry: number;
   /** build phase seconds; who pays whose entry (player id → payer id) */
   roomBuild: number;
+  roomBet: number;
   roomSponsors: Record<string, string>;
   roomPlayers: { id: string; name: string; title: string; coins: number; account: boolean; host: boolean; you: boolean }[];
   reserve: number;
@@ -2616,6 +2617,7 @@ export class Game {
       roomPractice: net?.practice ?? false,
       roomEntry: net?.entry ?? 0,
       roomBuild: net?.build ?? 30,
+      roomBet: net?.bet ?? 0,
       roomSponsors: net?.sponsors ?? {},
       roomPlayers: net?.inRoom ? net.players.map((p) => ({ id: p.id, name: p.name, title: p.looks?.title ?? '', coins: p.coins ?? 0, account: !!p.account, host: p.id === net.hostId, you: p.id === net.id })) : [],
       reserve: this.vm.infinite || !this.vm.isGun ? -1 : this.vm.reserve[this.vm.id],
@@ -2642,9 +2644,9 @@ export class Game {
   get profile() {
     return this.net?.profile ?? null;
   }
-  setRoomMode(mode: 'mission' | 'battle', fieldId?: string, variant?: string, practice?: boolean, build?: number) {
+  setRoomMode(mode: 'mission' | 'battle', fieldId?: string, variant?: string, practice?: boolean, build?: number, bet?: number) {
     if (!this.net?.inRoom || !this.isHost) return;
-    this.net.setMode(mode, fieldId ?? this.net.field, variant ?? this.net.variant, practice ?? this.net.practice, build ?? this.net.build);
+    this.net.setMode(mode, fieldId ?? this.net.field, variant ?? this.net.variant, practice ?? this.net.practice, build ?? this.net.build, bet ?? this.net.bet);
   }
   /** Pay (or stop paying) another player's battle entry. */
   sponsor(target: string, on: boolean) {

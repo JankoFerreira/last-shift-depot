@@ -5,7 +5,7 @@ import { PRIMARIES, STORE_GUNS, WEAPONS, WeaponId } from './game/weapons';
 import { ARENAS } from './game/arenas';
 import { Quality } from './game/settings';
 import { FIELD_INFO } from './game/battle/fields';
-import { BATTLE_ENTRY, BUILD_TIMES, TITLES, prizesFor } from './game/extras';
+import { BATTLE_ENTRY, BET_MAPS, BET_OPTIONS, BUILD_TIMES, TITLES, prizesFor } from './game/extras';
 import { AccountMenu, LoginScreen, useAuth } from './auth';
 import { StoreScreen } from './StoreScreen';
 import { Scoreboard, StatsScreen } from './StatsScreen';
@@ -314,7 +314,8 @@ export default function App() {
   // battle entry: every map has a price; prizes by finishing place, never more than everyone paid in
   const entry = hud?.roomPractice ? 0 : (hud?.roomEntry ?? 0);
   const entrants = hud?.roomPlayers.length ?? 0;
-  const prizes = entry > 0 ? prizesFor(entrants, entry) : [];
+  const betMap = BET_MAPS.includes(hud?.roomField ?? '');
+  const prizes = entry > 0 ? prizesFor(entrants, entry, hud?.roomField) : [];
   // who pays for whom: a sponsor pays their own entry plus everyone they cover
   const sponsors = hud?.roomSponsors ?? {};
   const payerOf = (id: string) => sponsors[id] ?? id;
@@ -673,7 +674,7 @@ export default function App() {
                         <button key={f.id} className={`fcard ${hud.roomField === f.id ? 'sel' : ''}`} data-testid={`field-${f.id}`} disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', f.id)}>
                           <b>{f.name}</b>
                           <small>
-                            {f.size} · <span className="gold">◉ {fmt(BATTLE_ENTRY[f.id] ?? 0)}</span>
+                            {f.size} · <span className="gold">{BET_MAPS.includes(f.id) ? 'FREE · BET UP TO ◉ 1,000' : `◉ ${fmt(BATTLE_ENTRY[f.id] ?? 0)}`}</span>
                           </small>
                           <span>{f.blurb}</span>
                         </button>
@@ -698,6 +699,18 @@ export default function App() {
                         </button>
                       ))}
                     </div>
+                    {betMap && !hud.roomPractice && (
+                      <>
+                        <div className="section-label">BET{hud.isHost ? '' : ' · SET BY HOST'} · FREE TO PLAY, THE WINNER DOUBLES THE BET</div>
+                        <div className="seg bets">
+                          {BET_OPTIONS.map((b) => (
+                            <button key={b} className={hud.roomBet === b ? 'sel' : ''} data-testid={`bet-${b}`} disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', hud.roomField, hud.roomVariant, hud.roomPractice, hud.roomBuild, b)}>
+                              {b ? `◉ ${fmt(b)}` : 'FREE'}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
                     <div className="section-label">ENTRY · PAID ONCE, THE MAP BREAKS ARE FREE</div>
                     <div className="seg practice">
                       <button className={!hud.roomPractice ? 'sel' : ''} data-testid="practice-off" disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', hud.roomField, hud.roomVariant, false)}>
@@ -723,7 +736,7 @@ export default function App() {
                         </div>
                       </div>
                     ) : (
-                      <div className="hint">Practice battle: nobody pays, nobody wins coins, and there are no bonuses.</div>
+                      <div className="hint" data-testid="free-hint">{betMap && !hud.roomPractice ? 'Free battle: nobody pays and nobody wins coins. Pick a bet above to play for coins.' : 'Practice battle: nobody pays, nobody wins coins, and there are no bonuses.'}</div>
                     )}
                     <div className="stakes" data-testid="stakes">
                       {hud.roomPlayers.map((p) => {

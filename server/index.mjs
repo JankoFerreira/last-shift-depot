@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { ARMOR_REFILL_PRICE, BATTLE_ENTRY, PREMIUM_SWAP_PRICE, UPGRADES, bonusCap, callPrice, createApp, prizesFor } from '../server-dist/app.mjs';
+import { ARMOR_REFILL_PRICE, BATTLE_ENTRY, BET_OPTIONS, entryFor, PREMIUM_SWAP_PRICE, UPGRADES, bonusCap, callPrice, createApp, prizesFor } from '../server-dist/app.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = process.env.DIST_DIR || path.join(__dirname, '..', 'dist');
@@ -137,7 +137,7 @@ function roster(room) {
 }
 
 function roomInfo(room) {
-  return { t: 'room', mode: room.mode, field: room.field, variant: room.variant || 'day', hostId: room.hostId, players: roster(room), practice: !!room.practice, entry: entryOf(room), build: room.build || 30, sponsors: Object.fromEntries(room.sponsors ?? []), pot: room.match?.active ? room.match.pot : 0, prizes: room.match?.active ? room.match.prizes : [], started: room.started, bounties: room.match?.active ? Object.fromEntries([...room.match.bounties].map(([k, v]) => [k, v.total])) : {} };
+  return { t: 'room', mode: room.mode, field: room.field, variant: room.variant || 'day', hostId: room.hostId, players: roster(room), practice: !!room.practice, entry: entryOf(room), build: room.build || 30, bet: room.bet || 0, sponsors: Object.fromEntries(room.sponsors ?? []), pot: room.match?.active ? room.match.pot : 0, prizes: room.match?.active ? room.match.prizes : [], started: room.started, bounties: room.match?.active ? Object.fromEntries([...room.match.bounties].map(([k, v]) => [k, v.total])) : {} };
 }
 
 /** What other players see of you: gun skin, mastery camos, cosmetics, vehicles. */
@@ -152,7 +152,7 @@ function pushAccount(client) {
 
 /** What this room's battle costs to enter. */
 function entryOf(room) {
-  return room.mode === 'battle' && !room.practice ? BATTLE_ENTRY[room.field] ?? 0 : 0;
+  return room.mode === 'battle' && !room.practice ? entryFor(room.field, room.bet || 0) : 0;
 }
 /** Give every entry back (match cancelled). */
 function refund(room) {
@@ -334,6 +334,7 @@ wss.on('connection', (ws, req) => {
       if (m.variant === 'day' || ((m.variant === 'night' || m.variant === 'storm') && client.looks?.vars?.includes(m.variant))) room.variant = m.variant;
       if (m.practice !== undefined) room.practice = !!m.practice;
       if (BUILD_TIMES.includes(Number(m.build))) room.build = Number(m.build);
+      if (m.bet !== undefined && BET_OPTIONS.includes(Number(m.bet))) room.bet = Number(m.bet);
       broadcast(room, roomInfo(room));
       return;
     }
@@ -372,7 +373,7 @@ wss.on('connection', (ws, req) => {
               } else if (addCoins(p.account, -entry, 'entry')) entries.set(p.account, entry);
             }
           room.sponsors?.clear();
-          const prizes = entries.size ? prizesFor(entries.size, entry) : [];
+          const prizes = entries.size ? prizesFor(entries.size, entry, room.field) : [];
           room.match = { entry, entries, paidBy, prizes, pot: entry * entries.size, out: [], calls: new Map(), active: true, buildUntil: now + (room.build || 30) * 1000 + LOAD_GRACE, bought: new Map(), bonus: new Map(), treasures: new Set(), bounties: new Map(), mkills: new Map(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
           for (const p of room.players.values()) pushAccount(p);
         }

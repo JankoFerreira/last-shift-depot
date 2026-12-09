@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { AMMO, BATTLE_ENTRY, VESTS, armorHit, bonusCap, callPrice, createApp, prizesFor } from '../server-dist/app.mjs';
+import { AMMO, BATTLE_ENTRY, BET_OPTIONS, entryFor, VESTS, armorHit, bonusCap, callPrice, createApp, prizesFor } from '../server-dist/app.mjs';
 
 const results = [];
 const check = (name, ok, info = '') => {
@@ -13,7 +13,7 @@ const check = (name, ok, info = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info ? `  (${info})` : ''}`);
 };
 
-check('Every battle map has an entry price', ['farm', 'town', 'canyon', 'frost', 'ember'].every((f) => BATTLE_ENTRY[f] > 0), JSON.stringify(BATTLE_ENTRY));
+check('The big maps have an entry price', ['canyon', 'frost', 'ember'].every((f) => BATTLE_ENTRY[f] > 0), JSON.stringify(BATTLE_ENTRY));
 check('Ember Island costs 3,000 and 1st place in a 1v1 wins 6,000', BATTLE_ENTRY.ember === 3000 && prizesFor(2, 3000)[0] === 6000);
 let never = true;
 for (const f of Object.keys(BATTLE_ENTRY))
@@ -22,6 +22,10 @@ for (const f of Object.keys(BATTLE_ENTRY))
     if (p.length !== n || p.reduce((a, b) => a + b, 0) > n * BATTLE_ENTRY[f]) never = false;
   }
 check('Prizes never add up to more than everyone paid in (no farming)', never);
+check('Outskirts Farm and Ghost Town are free to play', entryFor('farm') === 0 && entryFor('town') === 0 && entryFor('ember') === 3000);
+check('On the free maps the host can bet up to 1,000 (no more)', entryFor('town', 1000) === 1000 && entryFor('farm', 5000) === 0 && Math.max(...BET_OPTIONS) === 1000 && entryFor('ember', 1000) === 3000);
+check('A 1v1 bet: the winner doubles it', prizesFor(2, 1000, 'farm').join(',') === '2000,0');
+check('3 or 4 players: the winner doubles, runners-up get their bet back', prizesFor(3, 500, 'town').join(',') === '1000,500,0' && prizesFor(4, 500, 'town').join(',') === '1000,500,500,0');
 check('3 players: 1st doubles, 2nd gets the entry back, 3rd gets nothing', prizesFor(3, 1000).join(',') === '2000,1000,0');
 check('4 players: 2.2× / 1.3× / 0.5× / nothing', prizesFor(4, 1000).join(',') === '2200,1300,500,0');
 check('Bonuses are capped by the entry (and 100)', bonusCap(250) === 50 && bonusCap(3000) === 100 && bonusCap(0) === 0);

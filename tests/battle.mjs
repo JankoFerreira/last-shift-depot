@@ -52,6 +52,10 @@ try {
   const code = (await A.locator('[data-testid=room]').innerText()).trim();
   await A.click('[data-testid=room-battle]');
   await A.click(`[data-testid=field-${FIELD}]`);
+  if (FIELD === 'farm') {
+    check('Outskirts Farm is free until the host puts up a bet', await A.waitForSelector('[data-testid=free-hint]', { timeout: 10000 }).then(() => true, () => false));
+    await A.click('[data-testid=bet-250]');
+  }
   check('Battle needs two players before it can start', await A.locator('[data-testid=host-start]').isDisabled());
 
   const B = await open(`&room=${code}`);

@@ -19,7 +19,7 @@ import authSql from './auth/kit/0001_ferion_auth.sql';
 const PRIMARY_IDS = ['smg', 'shotgun', 'rifle', 'marksman'];
 
 // battle rules the WebSocket server (server/index.mjs) needs
-export { BATTLE_ENTRY, bonusCap, callPrice, prizesFor } from '../src/game/extras';
+export { BATTLE_ENTRY, BET_OPTIONS, bonusCap, callPrice, entryFor, prizesFor } from '../src/game/extras';
 export { ARMOR_REFILL_PRICE, armorHit, VESTS, HELMETS } from '../src/game/armor';
 export { AMMO } from '../src/game/ammo';
 export { PREMIUM_SWAP_PRICE, UPGRADES } from '../src/game/store';

@@ -104,8 +104,8 @@ export const CRATE_SKINS = [
 // as multiples of the entry, by finishing place, and never add up to more than everyone paid in:
 // coins can't be farmed. (Dec 2026, replacing stakes and the doubled pot.)
 export const BATTLE_ENTRY: Record<string, number> = {
-  farm: 250,
-  town: 1000,
+  farm: 0,
+  town: 0,
   canyon: 1500,
   frost: 2000,
   ember: 3000,
@@ -117,8 +117,23 @@ export const PRIZE_SHARES: Record<number, number[]> = {
   3: [2, 1, 0],
   4: [2.2, 1.3, 0.5, 0],
 };
-export function prizesFor(players: number, entry: number) {
-  const shares = PRIZE_SHARES[Math.max(1, Math.min(4, players))];
+/**
+ * Outskirts Farm and Ghost Town are free to play: the host can put up a bet instead (everyone pays it, up to
+ * 1,000). The winner doubles their bet; with 3 or 4 players the runners-up get their bet back.
+ */
+export const BET_MAPS = ['farm', 'town'];
+export const BET_OPTIONS = [0, 100, 250, 500, 1000];
+export const BET_SHARES: Record<number, number[]> = {
+  1: [1],
+  2: [2, 0],
+  3: [2, 1, 0],
+  4: [2, 1, 1, 0],
+};
+/** What a battle on this map costs each player (the host's bet on the free maps). */
+export const entryFor = (field: string, bet = 0) => (BET_MAPS.includes(field) ? (BET_OPTIONS.includes(bet) ? bet : 0) : (BATTLE_ENTRY[field] ?? 0));
+export function prizesFor(players: number, entry: number, field = '') {
+  const n = Math.max(1, Math.min(4, players));
+  const shares = BET_MAPS.includes(field) ? BET_SHARES[n] : PRIZE_SHARES[n];
   return shares.map((s) => Math.round(s * entry));
 }
 /** Battle bonuses (headshots, animals, treasure) are capped at this share of the entry (and 100). Practice pays none. */
