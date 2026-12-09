@@ -106,9 +106,9 @@ export const CRATE_SKINS = [
 export const BATTLE_ENTRY: Record<string, number> = {
   farm: 0,
   town: 0,
-  canyon: 1500,
-  frost: 2000,
-  ember: 3000,
+  canyon: 0,
+  frost: 0,
+  ember: 0,
 };
 /** Prize multiples of the entry, 1st place first, by how many players paid in. */
 export const PRIZE_SHARES: Record<number, number[]> = {
@@ -121,8 +121,8 @@ export const PRIZE_SHARES: Record<number, number[]> = {
  * Outskirts Farm and Ghost Town are free to play: the host can put up a bet instead (everyone pays it, up to
  * 1,000). The winner doubles their bet; with 3 or 4 players the runners-up get their bet back.
  */
-export const BET_MAPS = ['farm', 'town'];
-export const BET_OPTIONS = [0, 100, 250, 500, 1000];
+export const BET_MAPS = ['farm', 'town', 'canyon', 'frost', 'ember'];
+export const BET_OPTIONS = [0, 100, 250, 500];
 export const BET_SHARES: Record<number, number[]> = {
   1: [1],
   2: [2, 0],

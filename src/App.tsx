@@ -674,7 +674,7 @@ export default function App() {
                         <button key={f.id} className={`fcard ${hud.roomField === f.id ? 'sel' : ''}`} data-testid={`field-${f.id}`} disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', f.id)}>
                           <b>{f.name}</b>
                           <small>
-                            {f.size} · <span className="gold">{BET_MAPS.includes(f.id) ? 'FREE · BET UP TO ◉ 1,000' : `◉ ${fmt(BATTLE_ENTRY[f.id] ?? 0)}`}</span>
+                            {f.size} · <span className="gold">{BET_MAPS.includes(f.id) ? 'FREE · BET UP TO ◉ 500' : `◉ ${fmt(BATTLE_ENTRY[f.id] ?? 0)}`}</span>
                           </small>
                           <span>{f.blurb}</span>
                         </button>

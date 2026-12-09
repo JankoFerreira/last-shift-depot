@@ -548,3 +548,4 @@ em.locked { font-style: normal; font: 700 10px var(--mono, monospace); letter-sp
 }
 
 .seg.bets { grid-template-columns: repeat(5, 1fr); margin-bottom: 4px; }
+.seg.bets { grid-template-columns: repeat(4, 1fr); }
