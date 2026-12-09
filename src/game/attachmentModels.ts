@@ -5,6 +5,7 @@ import { WEAPONS, type WeaponId, type WeaponModel } from './weapons';
 /** Build the attachment meshes on a gun model (used by the first-person gun and the store preview). */
 export function buildAttachments(m: WeaponModel, id: WeaponId, a: AttSet) {
   const d = WEAPONS[id];
+  hideIronSights(m, d.sightY, !!a.scope && !d.scope);
   const dark = new THREE.MeshStandardMaterial({ color: 0x1c1e22, metalness: 0.6, roughness: 0.45 });
   const add = (o: THREE.Object3D, what: string) => {
     o.userData.attachment = what;
@@ -111,4 +112,27 @@ export function buildAttachments(m: WeaponModel, id: WeaponId, a: AttSet) {
     part.userData.attachment = 'mag';
     m.mag.add(part); // rides with the magazine when reloading
   }
+}
+
+/**
+ * With a scope fitted, the gun's own iron sights (small posts and dots on the sight line) would sit in the
+ * middle of the view, like the Nightjar's front post did. Hide them; bring them back when the scope comes off.
+ */
+function hideIronSights(m: WeaponModel, sightY: number, hide: boolean) {
+  m.group.updateWorldMatrix(true, true);
+  const inv = m.group.matrixWorld.clone().invert();
+  const box = new THREE.Box3();
+  const size = new THREE.Vector3();
+  m.group.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || o.userData.attachment || o.parent?.userData.attachment) return;
+    if (o.userData.ironSight === undefined) {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      box.copy(mesh.geometry.boundingBox!).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld));
+      box.getSize(size);
+      // small, and reaching up to the sight line from below: a sight post, notch or dot
+      o.userData.ironSight = size.x < 0.03 && size.y < 0.02 && size.z < 0.035 && box.max.y > sightY - 0.006 && box.min.y < sightY + 0.006 && box.min.y > sightY - 0.03;
+    }
+    if (o.userData.ironSight) o.visible = !hide;
+  });
 }

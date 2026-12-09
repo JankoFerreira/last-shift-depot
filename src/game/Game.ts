@@ -615,7 +615,7 @@ export class Game {
       }
       return;
     }
-    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend', 'placed', 'trap', 'ani', 'ahit', 'abite', 'adead', 'trs', 'dig', 'trdug', 'hole', 'bcrack', 'bmap', 'adreq', 'adrop', 'mortar', 'dshot'].includes(d.t)) {
+    if (this.battle && ['bhit', 'bdead', 'take', 'taken', 'drop', 'loot+', 'loot', 'spear', 'bend', 'placed', 'trap', 'ani', 'ahit', 'abite', 'adead', 'trs', 'dig', 'trdug', 'hole', 'tfire', 'bcrack', 'bmap', 'adreq', 'adrop', 'mortar', 'dshot'].includes(d.t)) {
       this.battle.onNet(from, d);
       return;
     }
@@ -2091,6 +2091,7 @@ export class Game {
       dr: this.battle?.calls.dronePos(),
       em: this.battle?.emote ? this.battle.emote.kind : undefined,
       hd: this.battle?.hiding.code,
+      gh: this.battle && this.battle.calls.ghostT > 0 ? 1 : undefined,
       fi: this.battle && this.battle.burnT > 0 ? 1 : undefined,
       am: this.vm.ammoOf(this.vm.id),
       ti: this.profile?.equipped.title || undefined,

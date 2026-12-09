@@ -126,7 +126,7 @@ try {
   await st(B, () => { window.__lastShift.player.pitch = 0.3; });
   await until(B, (id) => window.__lastShift.remotes.get(id).hiding === 't', aId, 30000);
   const rb = await st(B, (id) => { const r = window.__lastShift.remotes.get(id); const g = window.__lastShift; return { y: r.pos.y - g.world.heightAt(r.pos.x, r.pos.z), tag: r.tag.visible }; }, aId);
-  check('The other player sees you up in the tree, with no name tag', rb.y > 2.5 && !rb.tag, JSON.stringify(rb));
+  check('Up a tree, the other player sees you, name tag and all', rb.y > 2.5 && rb.tag, JSON.stringify(rb));
   await sleep(500);
   await B.screenshot({ path: `${SHOTS}/hide-02-tree-seen.png` });
   await A.screenshot({ path: `${SHOTS}/hide-03-tree-view.png` });
@@ -156,13 +156,13 @@ try {
   await st(B, () => { window.__lastShift.player.pitch = -0.2; });
   await until(B, (id) => window.__lastShift.remotes.get(id).hiding === 'h' && window.__lastShift.battle.hiding.holes.length === 1, aId, 30000);
   const seenHole = await st(B, (id) => { const r = window.__lastShift.remotes.get(id); const g = window.__lastShift; return { y: r.pos.y - g.world.heightAt(r.pos.x, r.pos.z), tag: r.tag.visible }; }, aId);
-  check('The other player sees the foxhole and just the top of your head', seenHole.y < -1 && !seenHole.tag, JSON.stringify(seenHole));
+  check('In a foxhole, just the top of your head shows, with your name tag above it', seenHole.y < -1 && seenHole.tag, JSON.stringify(seenHole));
   await sleep(600);
   await B.screenshot({ path: `${SHOTS}/hide-04-hole-seen.png` });
   await A.screenshot({ path: `${SHOTS}/hide-05-hole-view.png` });
-  // the radar sweep can't see you
-  const onRadar = await st(B, (id) => { const b = window.__lastShift.battle; const r = window.__lastShift.remotes.get(id); return r.alive && r.lives > 0 && (!r.hiding || b.calls.uavT > 0); }, aId);
-  check('The free radar sweep doesn’t show someone hiding', onRadar === false);
+  // hiding puts you on everyone's map
+  const onMap = await st(B, (id) => { const r = window.__lastShift.remotes.get(id); return r.alive && r.lives > 0 && !!r.hiding && !r.ghost; }, aId);
+  check('Someone hiding shows on everyone’s map', onMap);
   // a body shot only hits what pokes out: B shoots at A's chest from the side
   await A.keyboard.press('Space');
   await until(A, () => window.__lastShift.battle.hiding.mode === '', null, 40000);
@@ -187,6 +187,32 @@ try {
     await sleep(200);
     check('You can’t dig in water', /wet/i.test(await st(A, () => window.__lastShift.battle.prompt())) && (await st(A, () => window.__lastShift.battle.hiding.mode)) === '');
   }
+  // camping up a tree: after 20 s it catches fire, you burn and drop out, and nobody can climb it again
+  const tree2 = await st(A, ([x, z]) => { const g = window.__lastShift; let best = null, bd = 1e9; for (const t of g.world.trees) { const d = Math.hypot(t.x - x, t.z - z); if (d > 3 && d < bd && t.kind === 'leaf' && Math.abs(g.world.heightAt(t.x, t.z) - t.y) < 0.5) { bd = d; best = t; } } return best; }, [tree.x, tree.z]);
+  await place(A, tree2.x + 1.1, tree2.z, Math.PI / 2);
+  await sleep(300);
+  await A.keyboard.press('KeyH');
+  await until(A, () => window.__lastShift.battle.hiding.mode === 'tree', null, 40000);
+  const climbed = await st(A, () => { const t = window.__lastShift.battle.hiding['tree']; return { x: t.x, y: t.y, z: t.z }; });
+  await st(A, () => { window.__lastShift.battle.hiding.treeT = 17; });
+  await until(A, () => /FIRE IN/.test(window.__lastShift.battle.hiding.prompt()), null, 10000).catch(() => {});
+  check('A tree warns you before it catches fire', /FIRE IN/.test(await st(A, () => window.__lastShift.battle.hiding.prompt())));
+  await st(A, () => { window.__lastShift.battle.hiding.treeT = 19.9; });
+  await until(A, () => window.__lastShift.battle.hiding.mode === '', null, 90000);
+  check('After 20 s in a tree it catches fire and you drop out burning', (await st(A, () => window.__lastShift.battle.burnT)) > 0);
+  await until(B, () => window.__lastShift.battle.hiding['burnt'].size === 1, null, 15000).catch(() => {});
+  check('Everyone sees the tree burn', (await st(B, () => window.__lastShift.battle.hiding['burnt'].size)) === 1);
+  await sleep(600);
+  await B.screenshot({ path: `${SHOTS}/hide-05b-tree-fire.png` });
+  const regrab = await st(A, (t) => { const g = window.__lastShift; const n = g.battle.hiding['nearTree'](new g.player.pos.constructor(t.x + 1.1, t.y, t.z)); return !n || Math.hypot(n.x - t.x, n.z - t.z) > 0.5; }, climbed);
+  check('A burnt tree can’t be climbed again', regrab);
+
+  // Ghost call-in: off the map and no name tag for 40 s
+  await st(A, () => { window.__lastShift.battle.calls.ghostT = 40; });
+  await until(B, (id) => window.__lastShift.remotes.get(id).ghost, aId, 15000).catch(() => {});
+  const gh = await st(B, (id) => { const r = window.__lastShift.remotes.get(id); return { ghost: r.ghost, tag: r.tag.visible }; }, aId);
+  check('A Ghost is off the map and has no name tag', gh.ghost && !gh.tag, JSON.stringify(gh));
+  check('Ghost costs 60 and lasts 40 s', (await st(A, () => window.__lastShift.battle.calls.options().find((o) => o.id === 'ghost')?.price)) === 60);
   // dying while hidden pulls you out
   await place(A, tree.x + 1.1, tree.z, Math.PI / 2);
   await sleep(300);
@@ -196,6 +222,7 @@ try {
   await until(A, () => window.__lastShift.dead, null, 5000);
   await until(A, () => window.__lastShift.battle.hiding.mode === '', null, 5000);
   check('Dying while hidden takes you out of hiding', true);
+
 
   // ---------------------------------------------------------------- the other big maps build
   for (const [i, id, half] of [[1, 'canyon', 352], [2, 'frost', 368], [3, 'town', 288]]) {

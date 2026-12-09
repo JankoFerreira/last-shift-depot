@@ -25,6 +25,10 @@ const HOLE_REACH = 2.2;
 const PERCH = { leaf: 3.9, pine: 3.2 };
 /** foxholes per player per map */
 const MAX_HOLES = 6;
+/** sit in a tree this long and it catches fire (no camping up a tree all match) */
+export const TREE_FIRE_AFTER = 20;
+const TREE_FIRE_TIME = 10;
+const treeKey = (t: { x: number; z: number }) => `${t.x.toFixed(1)},${t.z.toFixed(1)}`;
 
 type V3 = [number, number, number];
 type Mode = '' | 'dig' | 'climb' | 'hole' | 'tree';
@@ -47,6 +51,11 @@ export class Hiding {
   private hole: Hole | null = null;
   /** feet height above the trunk base while on a tree */
   treeH = 0;
+  /** seconds on the current tree */
+  treeT = 0;
+  /** trees that have burnt (can't be climbed again) */
+  private burnt = new Set<string>();
+  private fires: { x: number; y: number; z: number; h: number; s: number; t: number }[] = [];
   /** how deep you stand in your foxhole */
   sink = HOLE_SINK;
   /** where you sit while hidden */
@@ -86,7 +95,7 @@ export class Hiding {
     let bd = TREE_REACH;
     for (const t of this.g.world.trees) {
       const d = Math.hypot(t.x - p.x, t.z - p.z);
-      if (d < bd + 0.3 * t.s && Math.abs(p.y - t.y) < 2.5) {
+      if (d < bd + 0.3 * t.s && Math.abs(p.y - t.y) < 2.5 && !this.burnt.has(treeKey(t))) {
         bd = d;
         best = t;
       }
@@ -119,7 +128,7 @@ export class Hiding {
     const p = this.g.player.pos;
     if (this.mode === 'dig') return `Digging a foxhole… ${Math.round(this.progress * 100)}%`;
     if (this.mode === 'hole') return `In a foxhole${this.sink >= HOLE_SINK_MAX - 0.05 ? ' (ducked)' : ''} · W/S  Peek up / duck · H  Climb out`;
-    if (this.mode === 'tree') return `On a tree · ${this.treeH.toFixed(1)} m · W/S  Climb up / down · H  Jump down`;
+    if (this.mode === 'tree') return `On a tree · ${this.treeH.toFixed(1)} m · W/S  Climb up / down · H  Jump down${this.treeT > TREE_FIRE_AFTER - 8 ? ` · 🔥 TREE CATCHES FIRE IN ${Math.max(0, Math.ceil(TREE_FIRE_AFTER - this.treeT))} S` : ''}`;
     if (this.msgT > 0) return this.msg;
     if (this.g.battle?.vehicles.driving) return '';
     if (this.nearHole(p)) return 'H  Get in the foxhole';
@@ -138,6 +147,11 @@ export class Hiding {
     const g = this.g;
     const inp = g.input;
     this.msgT = Math.max(0, this.msgT - dt);
+    this.updateFires(dt);
+    if (this.mode === 'tree' && this.tree && (this.treeT += dt) >= TREE_FIRE_AFTER) {
+      this.ignite(this.tree, true);
+      return false;
+    }
     if (g.dead || g.dying) {
       if (this.mode) this.leave(false);
       return false;
@@ -157,6 +171,7 @@ export class Hiding {
           this.tree = t;
           this.climbFrom.copy(p);
           this.mode = 'tree';
+          this.treeT = 0;
           this.treeH = Math.max(0.3, p.y - t.y);
           this.spot.copy(this.perch(t, this.treeH));
           g.audio.play('stab', { volume: 0.4, rate: 0.7 });
@@ -309,7 +324,52 @@ export class Hiding {
     return h;
   }
 
+  /** A tree goes up in flames: whoever is in it burns and drops out. */
+  private ignite(t: Tree, mine: boolean) {
+    const g = this.g;
+    const k = treeKey(t);
+    if (!this.burnt.has(k)) {
+      this.burnt.add(k);
+      this.fires.push({ x: t.x, y: t.y, z: t.z, h: this.maxClimb(t) + 1.2, s: t.s, t: TREE_FIRE_TIME });
+      if (mine) g.net?.all({ t: 'tfire', p: [+t.x.toFixed(2), +t.y.toFixed(2), +t.z.toFixed(2)], mi: this.b.mapIndex });
+    }
+    if (this.tree === t && (this.mode === 'tree' || this.mode === 'climb')) {
+      this.leave(true);
+      this.b.igniteMe();
+      g.popupText('THE TREE IS ON FIRE!');
+    }
+  }
+  private updateFires(dt: number) {
+    const g = this.g;
+    for (const f of this.fires) {
+      f.t -= dt;
+      // flames up the trunk and through the crown, thinning out as it burns down
+      const n = Math.min(3, dt * 60 * (f.t / TREE_FIRE_TIME + 0.2));
+      for (let i = 0; i < n; i++) {
+        const y = f.y + 0.5 + Math.random() * f.h;
+        const r = 0.3 + (y - f.y) / f.h * 1.4 * f.s;
+        const a = Math.random() * Math.PI * 2;
+        g.effects.trail(new THREE.Vector3(f.x + Math.cos(a) * r * Math.random(), y, f.z + Math.sin(a) * r * Math.random()), Math.random() < 0.55 ? 0xff6a1a : Math.random() < 0.5 ? 0xffc04a : 0x2a2a2a, 0.35 + Math.random() * 0.3);
+      }
+    }
+    this.fires = this.fires.filter((f) => f.t > 0);
+  }
+
   onNet(_from: string, d: NetMsg) {
+    if (d.t === 'tfire') {
+      const [x, , z] = d.p as V3;
+      let best: Tree | null = null;
+      let bd = 1;
+      for (const t of this.g.world.trees) {
+        const dd = Math.hypot(t.x - x, t.z - z);
+        if (dd < bd) {
+          bd = dd;
+          best = t;
+        }
+      }
+      if (best) this.ignite(best, false);
+      return;
+    }
     if (d.t === 'hole') {
       const [x, y, z] = d.p as V3;
       this.addHole(String(d.id), x, y, z);
@@ -327,6 +387,8 @@ export class Hiding {
     for (const h of this.holes) this.g.scene.remove(h.mesh);
     this.holes = [];
     this.dug = 0;
+    this.fires = [];
+    this.burnt.clear();
   }
   dispose() {
     this.reset();

@@ -50,12 +50,13 @@ export const COSMETICS: Cosmetic[] = [
 export const COS_BY_ID: Record<string, Cosmetic> = Object.fromEntries(COSMETICS.map((c) => [c.id, c]));
 
 // ---------------------------------------------------------------- battle call-ins (bought during a fight)
-export type CallId = 'uav' | 'airdrop' | 'mortar' | 'drone';
+export type CallId = 'uav' | 'airdrop' | 'mortar' | 'drone' | 'ghost';
 export const CALLS: Record<CallId, { name: string; price: number; key: string; blurb: string }> = {
   uav: { name: 'UAV scan', price: 40, key: '1', blurb: 'Everyone on your map for 20 s.' },
   airdrop: { name: 'Airdrop', price: 100, key: '2', blurb: 'A supply crate parachutes where you aim. Anyone can grab it.' },
   mortar: { name: 'Mortar strike', price: 120, key: '3', blurb: 'Six shells hit where you aim, after 3 s.' },
   drone: { name: 'Attack drone', price: 200, key: '4', blurb: 'A drone follows you for 45 s and shoots at anyone near.' },
+  ghost: { name: 'Ghost', price: 60, key: '6', blurb: 'Off everyone’s map, and no name tag, for 40 s.' },
 };
 export const BOUNTY_AMOUNTS = [25, 50, 100];
 

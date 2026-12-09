@@ -16,6 +16,7 @@ const DROP_HEIGHT = 110;
 const MORTAR_DELAY = 3;
 const DRONE_TIME = 45;
 const UAV_TIME = 20;
+const GHOST_TIME = 40;
 const BOUNTY = 50;
 
 interface Drop {
@@ -35,6 +36,8 @@ export class CallIns {
   msg = '';
   private msgT = 0;
   uavT = 0;
+  /** Ghost call-in: off everyone's map */
+  ghostT = 0;
   drone: { group: THREE.Group; t: number; fireT: number; pos: THREE.Vector3 } | null = null;
   drops: Drop[] = [];
   private nextDrop = 1;
@@ -90,7 +93,7 @@ export class CallIns {
       label: c.name,
       price,
       blurb: c.blurb,
-      why: coins < price ? 'Not enough coins' : id === 'drone' && this.drone ? 'Drone already up' : id === 'uav' && this.uavT > 0 ? 'Scan running' : '',
+      why: coins < price ? 'Not enough coins' : id === 'drone' && this.drone ? 'Drone already up' : id === 'uav' && this.uavT > 0 ? 'Scan running' : id === 'ghost' && this.ghostT > 0 ? 'Already a ghost' : '',
       };
     });
   }
@@ -117,6 +120,9 @@ export class CallIns {
       this.g.net?.all({ t: 'mortar', x: +at.x.toFixed(1), z: +at.z.toFixed(1), s: seed });
       this.startMortar(at.x, at.z, seed, this.g.localId);
       this.note('Mortar strike: shells land in 3 seconds');
+    } else if (id === 'ghost') {
+      this.ghostT = GHOST_TIME;
+      this.note('Ghost: off the map for 40 s');
     } else if (id === 'drone') {
       const group = buildDrone();
       this.g.scene.add(group);
@@ -247,6 +253,7 @@ export class CallIns {
     const g = this.g;
     if (this.msgT > 0 && (this.msgT -= dt) <= 0) this.msg = '';
     this.uavT = Math.max(0, this.uavT - dt);
+    this.ghostT = Math.max(0, this.ghostT - dt);
     for (const d of this.drops) {
       if (d.landed) continue;
       d.t += dt;

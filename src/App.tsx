@@ -1100,6 +1100,7 @@ export default function App() {
           {hud.battle.vehicle.driving && <div className="speedo" data-testid="speedo">{hud.battle.vehicle.speed} km/h · V to get out</div>}
           {hud.battle.calls.uav > 0 && <div className="pill">UAV {hud.battle.calls.uav}s</div>}
           {hud.battle.calls.drone > 0 && <div className="pill">DRONE {hud.battle.calls.drone}s</div>}
+          {hud.battle.calls.ghost > 0 && <div className="pill" data-testid="ghost-pill">👻 GHOST {hud.battle.calls.ghost}s</div>}
           {hud.battle.myBounty > 0 && <div className="pill warn">◉ {hud.battle.myBounty} BOUNTY ON YOU</div>}
           {hud.battle.dancing && <div className="pill">DANCING</div>}
           {hud.battle.calls.msg && <div className="pill">{hud.battle.calls.msg}</div>}

@@ -33,7 +33,7 @@ const BONUS = {
   treasure: { coins: 15, cap: 2 },
 };
 const TREASURES = 3;
-const CALL_PRICES = { uav: 40, airdrop: 100, mortar: 120, drone: 200 };
+const CALL_PRICES = { uav: 40, airdrop: 100, mortar: 120, drone: 200, ghost: 60 };
 const BOUNTY_AMOUNTS = [25, 50, 100];
 const MAX_CALLS = 30;
 const MAX_MASTERY_KILLS = 80;

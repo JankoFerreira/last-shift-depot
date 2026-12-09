@@ -49,6 +49,7 @@ export interface PState {
   dr?: [number, number, number]; // attack drone
   em?: string; // dancing
   hd?: 'h' | 't'; // hiding: in a foxhole or up a tree
+  gh?: number; // Ghost call-in: off the map, no name tag
   ti?: string; // prestige title id
   fi?: number; // on fire
   am?: string; // special rounds loaded
@@ -120,6 +121,8 @@ export class RemotePlayer {
   }
   /** hiding in a foxhole or up a tree (from their state) */
   hiding: '' | 'h' | 't' = '';
+  /** Ghost call-in running */
+  ghost = false;
   title = '';
   burning = false;
   ammo = '';
@@ -280,6 +283,7 @@ export class RemotePlayer {
     this.showGun(s.w, s.gs ?? '', s.gc ?? 0);
     this.setGear(s);
     this.hiding = s.hd ?? '';
+    this.ghost = !!s.gh;
     this.burning = !!s.fi;
     this.ammo = s.am ?? '';
     this.veh = s.vh;
@@ -351,7 +355,8 @@ export class RemotePlayer {
     this.group.visible = this.alive && !this.hidden;
     // in battle, name tags don't show through walls, only show up close, and never give away a hider
     (this.tag.material as THREE.SpriteMaterial).depthTest = this.battle;
-    this.tag.visible = !this.battle || (!this.hiding && !!cam && cam.distanceTo(this.pos) < TAG_RANGE);
+    // hiding gives you away: your name shows above you from any distance (unless you're a Ghost)
+    this.tag.visible = !this.battle || (this.hiding ? !this.ghost : !this.ghost && !!cam && cam.distanceTo(this.pos) < TAG_RANGE);
     const glow = battleField && !this.animated ? 0.45 : 4;
     P.visor.emissiveIntensity = this.interact ? glow + Math.sin(time * 20) * glow * 0.5 : glow;
   }

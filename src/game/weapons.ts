@@ -1052,9 +1052,9 @@ export const buildNeedle = () =>
 export const buildMagnum = () =>
   pistolVariant('magnum', 0x5a5f66, 0xff6a2a, (g, m) => {
     // heavy barrel and cylinder
-    B(0.034, 0.04, 0.12, m.bright, 0, 0.024, -0.13, g);
+    B(0.034, 0.032, 0.12, m.bright, 0, 0.018, -0.13, g);
     C(0.02, 0.05, m.steel, 0, 0.012, 0.01, g);
-    B(0.036, 0.012, 0.13, m.accent, 0, 0.046, -0.12, g);
+    B(0.036, 0.005, 0.13, m.accent, 0, 0.0365, -0.12, g); // top rib, kept under the sight line
   });
 
 function launcher(id: WeaponId, tubeColor: number, accent: number, rpg: boolean): WeaponModel {

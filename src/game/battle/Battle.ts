@@ -59,7 +59,7 @@ export const MAP_TIME = 420;
 const CRACK_TIME = 20;
 const DROP_HEIGHT = 70;
 /** messages about things that belong to one map (ignored if they arrive after a map change) */
-const MAP_BOUND = new Set(['hole', 'loot', 'loot+', 'taken', 'take', 'drop', 'trs', 'trdug', 'dig', 'ani', 'ahit', 'adead', 'placed', 'trap', 'spear', 'adreq', 'adrop', 'mortar', 'dshot']);
+const MAP_BOUND = new Set(['hole', 'tfire', 'loot', 'loot+', 'taken', 'take', 'drop', 'trs', 'trdug', 'dig', 'ani', 'ahit', 'adead', 'placed', 'trap', 'spear', 'adreq', 'adrop', 'mortar', 'dshot']);
 
 /** Only keep attachment tiers that gun can actually take. */
 function sanitizeAtt(gun: string, a: unknown): AttSet | undefined {
@@ -119,7 +119,7 @@ export interface BattleHud {
   youWon: boolean;
   reserve: number;
   time: number;
-  calls: { menu: boolean; bounty: boolean; options: { id: string; key: string; label: string; price: number; blurb: string; why: string }[]; targets: { id: string; name: string }[]; msg: string; uav: number; drone: number };
+  calls: { menu: boolean; bounty: boolean; options: { id: string; key: string; label: string; price: number; blurb: string; why: string }[]; targets: { id: string; name: string }[]; msg: string; uav: number; drone: number; ghost: number };
   vehicle: { owned: string[]; driving: boolean; cooldown: number; out: boolean; speed: number };
   myBounty: number;
   dancing: string;
@@ -724,6 +724,7 @@ export class Battle {
         break;
       }
       case 'hole':
+      case 'tfire':
         this.hiding.onNet(from, d);
         break;
       case 'adreq':
@@ -1245,6 +1246,13 @@ export class Battle {
     this.treasureDug(id, by);
   }
 
+  /** Set yourself on fire (a burning tree). */
+  igniteMe() {
+    if (this.g.dead) return;
+    this.burnT = BURN_TIME * 1.5;
+    this.burnBy = '';
+  }
+
   // ---------------------------------------------------------------- map
   showMap(mode: 'traps' | 'radar', seconds: number) {
     this.mapMode = mode;
@@ -1258,9 +1266,10 @@ export class Battle {
     const players: MapPlayer[] = [];
     const meAlive = !g.dead;
     if (this.mapMode !== 'traps' && meAlive) players.push({ x: g.player.pos.x, z: g.player.pos.z, yaw: g.player.yaw, name: g.playerName, color: '#ffb21a', me: true });
-    if (this.mapMode === 'radar')
-      // the free radar sweep can't see anyone hiding; a paid UAV scan can
-      for (const r of g.remotes.values()) if (r.alive && r.lives > 0 && (!r.hiding || this.calls.uavT > 0)) players.push({ x: r.pos.x, z: r.pos.z, yaw: r.yaw, name: r.name, color: '#' + r.color.toString(16).padStart(6, '0'), me: false });
+    // anyone in a foxhole or up a tree shows on everyone's map (M or the radar); everyone else only on the
+    // radar. A Ghost call-in keeps you off the map for 40 s.
+    if (this.mapMode === 'radar' || this.mapMode === 'self')
+      for (const r of g.remotes.values()) if (r.alive && r.lives > 0 && !r.ghost && (r.hiding || this.mapMode === 'radar')) players.push({ x: r.pos.x, z: r.pos.z, yaw: r.yaw, name: r.name, color: '#' + r.color.toString(16).padStart(6, '0'), me: false });
     this.mapView.draw(canvas, this.placeables.list, players, {
       traps: this.mapMode === 'traps' ? 'all' : 'mine',
       me: this.me,
@@ -1275,7 +1284,7 @@ export class Battle {
     const total = 1 + g.remotes.size;
     return {
       field: this.field.name,
-      calls: { menu: this.calls.menu, bounty: this.calls.bountyMenu, options: this.calls.menu ? this.calls.options() : [], targets: this.calls.bountyMenu ? this.calls.targets() : [], msg: this.calls.msg, uav: Math.ceil(this.calls.uavT), drone: Math.ceil(this.calls.drone?.t ?? 0) },
+      calls: { menu: this.calls.menu, bounty: this.calls.bountyMenu, options: this.calls.menu ? this.calls.options() : [], targets: this.calls.bountyMenu ? this.calls.targets() : [], msg: this.calls.msg, uav: Math.ceil(this.calls.uavT), ghost: Math.ceil(this.calls.ghostT), drone: Math.ceil(this.calls.drone?.t ?? 0) },
       vehicle: { owned: this.vehicles.owned(), driving: this.vehicles.driving, cooldown: Math.ceil(this.vehicles.cooldown), out: !!this.vehicles.mine, speed: Math.round(Math.abs(this.vehicles.mine?.speed ?? 0) * 3.6) },
       myBounty: g.net?.bounties[this.me] ?? 0,
       dancing: this.emote?.kind ?? '',
