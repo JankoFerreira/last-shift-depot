@@ -146,6 +146,8 @@ export class Battle {
   phase: 'build' | 'reveal' | 'ready' | 'fight' | 'over' = 'build';
   readyT = READY_TIME;
   buildT = BUILD_TIME;
+  /** how long this match's build phase is (the host picks it) */
+  buildLen = BUILD_TIME;
   revealT = 0;
   placeables: Placeables;
   animals: Animals;
@@ -228,6 +230,8 @@ export class Battle {
     pot: number,
   ) {
     this.pot = pot;
+    this.buildLen = g.net?.build ?? BUILD_TIME;
+    this.buildT = this.buildLen;
     // start on the chosen field, then the others in order
     const all = allFields();
     const at = Math.max(0, all.findIndex((f) => f.id === field.id));

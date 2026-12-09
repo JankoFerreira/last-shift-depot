@@ -21,7 +21,8 @@ const VICTORY_BONUS = 30;
 // battle shop prices (same table as src/game/battle/shop.ts) and how long the build phase lasts
 const SHOP_PRICES = { mine: 15, wire: 10, bear: 12, spikes: 12, barbed: 10, wall: 8, trench: 20, shelter: 25, tower: 35, stash: 30 };
 const MAX_PLACED = 10;
-const BUILD_WINDOW = 45000; // 30 s build phase plus loading time
+const BUILD_TIMES = [30, 60, 90, 120]; // the host picks how long the build phase lasts
+const LOAD_GRACE = 15000; // on top of the build phase: loading time
 // in-match gun upgrades (same as UPGRADES in src/game/store.ts)
 /** Battle bonuses: coins on top of the prizes, paid at the end of the match (capped by the entry). */
 const BONUS = {
@@ -136,7 +137,7 @@ function roster(room) {
 }
 
 function roomInfo(room) {
-  return { t: 'room', mode: room.mode, field: room.field, variant: room.variant || 'day', hostId: room.hostId, players: roster(room), practice: !!room.practice, entry: entryOf(room), pot: room.match?.active ? room.match.pot : 0, prizes: room.match?.active ? room.match.prizes : [], started: room.started, bounties: room.match?.active ? Object.fromEntries([...room.match.bounties].map(([k, v]) => [k, v.total])) : {} };
+  return { t: 'room', mode: room.mode, field: room.field, variant: room.variant || 'day', hostId: room.hostId, players: roster(room), practice: !!room.practice, entry: entryOf(room), build: room.build || 30, sponsors: Object.fromEntries(room.sponsors ?? []), pot: room.match?.active ? room.match.pot : 0, prizes: room.match?.active ? room.match.prizes : [], started: room.started, bounties: room.match?.active ? Object.fromEntries([...room.match.bounties].map(([k, v]) => [k, v.total])) : {} };
 }
 
 /** What other players see of you: gun skin, mastery camos, cosmetics, vehicles. */
@@ -157,7 +158,7 @@ function entryOf(room) {
 function refund(room) {
   const m = room.match;
   if (!m || !m.active) return;
-  for (const [key, amt] of m.entries) addCoins(key, amt, 'refund');
+  for (const [key, amt] of m.entries) addCoins(m.paidBy?.get(key) ?? key, amt, 'refund');
   for (const b of m.bounties?.values() ?? []) for (const [acc, amt] of b.from) addCoins(acc, amt, 'bounty refund');
   m.bounties?.clear();
   m.active = false;
@@ -217,6 +218,8 @@ function leave(client) {
   if (!room) return;
   room.players.delete(client.id);
   client.room = null;
+  // sponsorships by or for this player are off
+  if (room.sponsors) for (const [t, by] of [...room.sponsors]) if (t === client.id || by === client.id) room.sponsors.delete(t);
   // leaving a battle you paid into counts as being knocked out
   if (room.match?.active && client.account && room.match.entries.has(client.account) && !room.match.out.includes(client.account)) room.match.out.push(client.account);
   const wasHost = room.hostId === client.id;
@@ -330,6 +333,18 @@ wss.on('connection', (ws, req) => {
       // night or storm: only if the host has unlocked it
       if (m.variant === 'day' || ((m.variant === 'night' || m.variant === 'storm') && client.looks?.vars?.includes(m.variant))) room.variant = m.variant;
       if (m.practice !== undefined) room.practice = !!m.practice;
+      if (BUILD_TIMES.includes(Number(m.build))) room.build = Number(m.build);
+      broadcast(room, roomInfo(room));
+      return;
+    }
+    if (m.t === 'sponsor') {
+      // pay another player's battle entry (in the lobby)
+      if (room.started || room.mode !== 'battle' || !client.account) return;
+      const target = String(m.target);
+      if (target === client.id || !room.players.has(target)) return;
+      room.sponsors ||= new Map();
+      if (m.on) room.sponsors.set(target, client.id);
+      else if (room.sponsors.get(target) === client.id) room.sponsors.delete(target);
       broadcast(room, roomInfo(room));
       return;
     }
@@ -345,9 +360,20 @@ wss.on('connection', (ws, req) => {
           // charge everyone the map's entry; anyone who can't pay plays for nothing (the lobby won't start like that)
           const entry = entryOf(room);
           const entries = new Map();
-          if (entry > 0) for (const p of room.players.values()) if (p.account && addCoins(p.account, -entry, 'entry')) entries.set(p.account, entry);
+          const paidBy = new Map();
+          if (entry > 0)
+            for (const p of room.players.values()) {
+              if (!p.account) continue;
+              // someone else is paying this player's entry?
+              const payer = room.players.get(room.sponsors?.get(p.id) ?? '');
+              if (payer?.account && payer.id !== p.id && addCoins(payer.account, -entry, `entry for ${nameOf(p.account)}`)) {
+                entries.set(p.account, entry);
+                paidBy.set(p.account, payer.account);
+              } else if (addCoins(p.account, -entry, 'entry')) entries.set(p.account, entry);
+            }
+          room.sponsors?.clear();
           const prizes = entries.size ? prizesFor(entries.size, entry) : [];
-          room.match = { entry, entries, prizes, pot: entry * entries.size, out: [], calls: new Map(), active: true, buildUntil: now + BUILD_WINDOW, bought: new Map(), bonus: new Map(), treasures: new Set(), bounties: new Map(), mkills: new Map(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
+          room.match = { entry, entries, paidBy, prizes, pot: entry * entries.size, out: [], calls: new Map(), active: true, buildUntil: now + (room.build || 30) * 1000 + LOAD_GRACE, bought: new Map(), bonus: new Map(), treasures: new Set(), bounties: new Map(), mkills: new Map(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
           for (const p of room.players.values()) pushAccount(p);
         }
       } else if (!v && room.started && room.match?.active) {

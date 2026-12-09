@@ -5,7 +5,7 @@ import { PRIMARIES, STORE_GUNS, WEAPONS, WeaponId } from './game/weapons';
 import { ARENAS } from './game/arenas';
 import { Quality } from './game/settings';
 import { FIELD_INFO } from './game/battle/fields';
-import { BATTLE_ENTRY, TITLES, prizesFor } from './game/extras';
+import { BATTLE_ENTRY, BUILD_TIMES, TITLES, prizesFor } from './game/extras';
 import { AccountMenu, LoginScreen, useAuth } from './auth';
 import { StoreScreen } from './StoreScreen';
 import { Scoreboard, StatsScreen } from './StatsScreen';
@@ -315,7 +315,16 @@ export default function App() {
   const entry = hud?.roomPractice ? 0 : (hud?.roomEntry ?? 0);
   const entrants = hud?.roomPlayers.length ?? 0;
   const prizes = entry > 0 ? prizesFor(entrants, entry) : [];
-  const broke = entry > 0 ? (hud?.roomPlayers.filter((p) => !p.account || p.coins < entry) ?? []) : [];
+  // who pays for whom: a sponsor pays their own entry plus everyone they cover
+  const sponsors = hud?.roomSponsors ?? {};
+  const payerOf = (id: string) => sponsors[id] ?? id;
+  const owes = (payer: string) => (hud?.roomPlayers.filter((p) => payerOf(p.id) === payer).length ?? 0) * entry;
+  const canPlay = (p: { id: string; account: boolean }) => {
+    if (!p.account) return false;
+    const payer = hud?.roomPlayers.find((q) => q.id === payerOf(p.id));
+    return !!payer && payer.coins >= owes(payer.id);
+  };
+  const broke = entry > 0 ? (hud?.roomPlayers.filter((p) => !canPlay(p)) ?? []) : [];
   const fmt = (n: number) => n.toLocaleString('en-ZA');
   const battleRoom = inRoom && hud?.roomMode === 'battle';
 
@@ -681,6 +690,14 @@ export default function App() {
                       })}
                     </div>
                     <div className="hint">You start on the map you pick. Every 7 minutes the map breaks apart and everyone drops into the next one, keeping their guns, health and lives.</div>
+                    <div className="section-label">BUILD TIME{hud.isHost ? '' : ' · SET BY HOST'}</div>
+                    <div className="seg buildtime">
+                      {BUILD_TIMES.map((t) => (
+                        <button key={t} className={hud.roomBuild === t ? 'sel' : ''} data-testid={`build-${t}`} disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', hud.roomField, hud.roomVariant, hud.roomPractice, t)}>
+                          {t < 60 ? `${t} S` : `${t / 60} MIN`}
+                        </button>
+                      ))}
+                    </div>
                     <div className="section-label">ENTRY · PAID ONCE, THE MAP BREAKS ARE FREE</div>
                     <div className="seg practice">
                       <button className={!hud.roomPractice ? 'sel' : ''} data-testid="practice-off" disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', hud.roomField, hud.roomVariant, false)}>
@@ -709,17 +726,27 @@ export default function App() {
                       <div className="hint">Practice battle: nobody pays, nobody wins coins, and there are no bonuses.</div>
                     )}
                     <div className="stakes" data-testid="stakes">
-                      {hud.roomPlayers.map((p) => (
-                        <div key={p.id} className={`stk ${p.you ? 'you' : ''} ${entry > 0 && (!p.account || p.coins < entry) ? 'broke' : ''}`}>
-                          <span>
-                            {p.host && <i className="crown">★</i>}
-                            {p.title && TITLES[p.title] && <span className={`title-chip ${TITLES[p.title].gold ? 'gold' : ''}`}>{TITLES[p.title].name}</span>}
-                            {p.name}
-                          </span>
-                          <small>{fmt(p.coins)} coins</small>
-                          <b>{entry > 0 ? (p.account && p.coins >= entry ? 'IN' : 'CAN’T AFFORD') : 'FREE'}</b>
-                        </div>
-                      ))}
+                      {hud.roomPlayers.map((p) => {
+                        const payer = sponsors[p.id] ? hud.roomPlayers.find((q) => q.id === sponsors[p.id]) : null;
+                        const mine = sponsors[p.id] === hud.myId;
+                        const me = hud.roomPlayers.find((q) => q.you);
+                        return (
+                          <div key={p.id} className={`stk ${p.you ? 'you' : ''} ${entry > 0 && !canPlay(p) ? 'broke' : ''}`} data-testid={`stk-${p.name}`}>
+                            <span>
+                              {p.host && <i className="crown">★</i>}
+                              {p.title && TITLES[p.title] && <span className={`title-chip ${TITLES[p.title].gold ? 'gold' : ''}`}>{TITLES[p.title].name}</span>}
+                              {p.name}
+                            </span>
+                            <small>{fmt(p.coins)} coins</small>
+                            <b>{entry > 0 ? (canPlay(p) ? (payer ? `PAID BY ${payer.you ? 'YOU' : payer.name.toUpperCase()}` : 'IN') : 'CAN’T AFFORD') : 'FREE'}</b>
+                            {entry > 0 && !p.you && p.account && me?.account && (
+                              <button className={`sponsor ${mine ? 'on' : ''}`} data-testid={`sponsor-${p.name}`} onClick={() => g().sponsor(p.id, !mine)}>
+                                {mine ? 'STOP PAYING' : `PAY ENTRY · ◉ ${fmt(entry)}`}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                     <div className="pot" data-testid="pot">
                       3 lives each · respawn with a pistol and 7 rounds · bonuses up to {entry > 0 ? Math.min(100, Math.round(entry * 0.2)) : 0} coins

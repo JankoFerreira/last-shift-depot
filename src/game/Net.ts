@@ -54,6 +54,9 @@ export class Net {
   entry = 0;
   /** prizes by place for the running match */
   prizes: number[] = [];
+  /** build phase length (s), and who's paying whose entry (player id → payer id) */
+  build = 30;
+  sponsors: Record<string, string> = {};
   roomStarted = false;
   /** Full profile from the server (store items, equipped skins, favourite gun). */
   profile: Profile | null = null;
@@ -158,6 +161,8 @@ export class Net {
             this.practice = !!m.practice;
             this.entry = (m.entry as number) || 0;
             this.prizes = (m.prizes as number[]) || [];
+            this.build = (m.build as number) || 30;
+            this.sponsors = (m.sponsors as Record<string, string>) || {};
             this.roomStarted = !!m.started;
             this.onRoster();
             this.onMessage('server', m);
@@ -292,8 +297,11 @@ export class Net {
     this.raw({ t: 'unbuy', item });
   }
 
-  setMode(mode: RoomMode, field: string, variant?: string, practice?: boolean) {
-    this.raw({ t: 'setmode', mode, field, variant, practice });
+  setMode(mode: RoomMode, field: string, variant?: string, practice?: boolean, build?: number) {
+    this.raw({ t: 'setmode', mode, field, variant, practice, build });
+  }
+  sponsor(target: string, on: boolean) {
+    this.raw({ t: 'sponsor', target, on });
   }
   declareWinner(id: string) {
     this.raw({ t: 'winner', id });

@@ -370,7 +370,7 @@ Prizes as multiples of the entry: 2 players 2× / 0; 3 players 2× / 1× / 0; 4 
 ## December update: forfeits, daily reward, chests, kill unlocks, special rounds, trenches
 
 - **Leaving a battle forfeits it**: your entry stays in; if one player is left they win (the server settles it, even if the host leaves).
-- **Daily reward**: 200 coins once a day (midnight South African time), from the menu.
+- **Daily reward**: 300 coins once a day (enough for an Outskirts Farm battle) (midnight South African time), from the menu.
 - **Treasure chests**: digging up treasure in a paid battle gives a chest; open it in the store (CRATES) for coins, an attachment, a gun skin or a skin.
 - **Kill unlocks**: attachment tiers 2/3/4 need 10/25/50 kills with that gun before you can buy them (also for in-match U upgrades).
 - **Special rounds** per gun (AMMO tab), unlocked by kills and bought once, each with a catch: Hollow Point (10 kills, +25% vs no armour / armour soaks more), Armour-Piercing (25, ignores armour and plates / −15% damage), Incendiary (50, burns 3/s for 4 s / −10% damage and orange tracers), Explosive Tip (100, 35% splash within 2 m / 30% smaller mag, 15% slower). Rules in `src/game/ammo.ts`.
@@ -378,3 +378,5 @@ Prizes as multiples of the entry: 2 players 2× / 0; 3 players 2× / 1× / 0; 4 
 - **Hiding**: on a tree W/S climbs up and down and you stop anywhere; in a foxhole W/S peeks up or ducks right down; your own foxhole's leaf clumps are hidden from you.
 
 `npm run test:update` covers it all (27 checks).
+- **Build time**: the host picks 30 s, 1, 1.5 or 2 minutes in the lobby.
+- **Pay someone's entry**: PAY ENTRY next to another player in the lobby covers their entry (refunded to you if the match is cancelled; the prize goes to the player).

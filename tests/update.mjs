@@ -63,9 +63,9 @@ try {
   await A.waitForSelector('[data-testid=daily]');
   const c0 = await coins(A);
   await A.click('[data-testid=daily]');
-  await until(A, (c) => window.__lastShift.net.account.coins === c + 200, c0, 10000);
+  await until(A, (c) => window.__lastShift.net.account.coins === c + 300, c0, 10000);
   await A.waitForSelector('[data-testid=daily-wait]');
-  check('The daily reward gives 200 coins', true, `${c0} → ${c0 + 200}`);
+  check('The daily reward gives 300 coins', true, `${c0} → ${c0 + 300}`);
   const again = await api(A, '/daily', {});
   check('…once a day', again.status === 400 && /Already/.test(again.json.error));
 
@@ -127,12 +127,24 @@ try {
   await B.waitForSelector('[data-testid=join-room]');
   await B.click('[data-testid=join-room]');
   await until(A, () => document.querySelector('[data-testid=roster]')?.getAttribute('data-count') === '2');
+  // the host picks a longer build phase
+  await A.click('[data-testid=build-90]');
+  await until(B, () => window.__lastShift.net.build === 90, null, 10000);
+  check('The host can pick a longer build time (everyone sees it)', true);
+  // B pays A's entry
+  await B.click(`[data-testid=sponsor-${NA}]`);
+  await until(A, (n) => new RegExp(`PAID BY ${n.toUpperCase()}`).test(document.querySelector(`[data-testid=stk-${window.__lastShift.playerName}]`)?.textContent ?? document.querySelector('[data-testid=stakes]')?.textContent ?? ''), NB, 10000);
+  check('A player can pay another player’s entry (the lobby shows who pays)', true);
   const a0 = await coins(A);
+  const b0 = await coins(B);
   await A.click('[data-testid=host-start]');
   await until(A, () => !!window.__lastShift.battle, null, 120000);
   await until(B, () => !!window.__lastShift.battle, null, 120000);
   const aId = await st(A, () => window.__lastShift.localId);
   const bId = await st(B, () => window.__lastShift.localId);
+  await until(B, (n) => window.__lastShift.net.account.coins === n - 500, b0, 15000);
+  check('The sponsor pays both entries; the sponsored player pays nothing', (await coins(A)) === a0, `A ${a0} → ${await coins(A)}, B ${b0} → ${await coins(B)}`);
+  check('The build phase lasts what the host picked', (await st(A, () => window.__lastShift.battle.buildLen)) === 90 && (await st(B, () => window.__lastShift.battle.buildT)) > 60);
 
   // build phase: a trench and barbed wire
   await st(A, () => window.__lastShift.battle.placeItem('trench', 30, 30, 0));
@@ -161,7 +173,7 @@ try {
   // incendiary rounds set you on fire
   await st(B, (a) => { const g = window.__lastShift; g.invulnT = 0; const p = g.player.pos; g.battle.onNet(a, { t: 'bhit', dmg: 5, head: false, w: 'rifle', f: [p.x, p.y, p.z - 10], am: 'inc' }); }, aId);
   const burn0 = await st(B, () => ({ t: window.__lastShift.battle.burnT, hp: window.__lastShift.player.health, wet: window.__lastShift.battle.isWading }));
-  await sleep(2500);
+  await until(B, (h) => window.__lastShift.player.health < h - 1, burn0.hp, 30000).catch(() => {});
   const burn1 = await st(B, () => window.__lastShift.player.health);
   check('Incendiary rounds set you on fire (damage over time)', burn0.t > 0 && burn1 < burn0.hp, `${Math.round(burn0.hp)} → ${Math.round(burn1)}${burn0.wet ? ' (in water!)' : ''}`);
   await until(A, (b) => window.__lastShift.remotes.get(b)?.burning === true, bId, 10000).then(() => check('Others see you burning', true), () => check('Others see you burning', false));
