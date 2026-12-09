@@ -91,6 +91,7 @@ export interface HudState {
   lockRetry: boolean;
   ctrlCrouch: boolean;
   scoped: boolean;
+  reticle: 'open' | 'mil' | 'dot';
   aiming: boolean;
   crouched: boolean;
   popup: string;
@@ -293,6 +294,7 @@ export class Game {
       if (typeof prefs.fullscreen === 'boolean') this.fullscreenPref = prefs.fullscreen;
       if (prefs.quality && QUALITY[prefs.quality as Quality]) settings.quality = prefs.quality;
       if (typeof prefs.name === 'string' && prefs.name) this.playerName = prefs.name.slice(0, 16);
+      if (prefs.reticle === 'open' || prefs.reticle === 'mil' || prefs.reticle === 'dot') this.reticle = prefs.reticle;
       const sens = Number(localStorage.getItem(SENS_KEY));
       if (sens > 0) this.player.sensitivity = sens;
     } catch {
@@ -381,6 +383,13 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- settings
+  /** scope crosshair style: open centre (default), mil-dots, or a fine dot */
+  reticle: 'open' | 'mil' | 'dot' = 'open';
+  setReticle(r: 'open' | 'mil' | 'dot') {
+    this.reticle = r;
+    this.savePrefs();
+    this.emit(true);
+  }
   setSensitivity(v: number) {
     this.player.sensitivity = v;
     try {
@@ -434,7 +443,7 @@ export class Game {
   }
   private savePrefs() {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ diff: this.diff.id, primary: this.primary, fullscreen: this.fullscreenPref, quality: settings.quality, name: this.playerName }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ diff: this.diff.id, primary: this.primary, fullscreen: this.fullscreenPref, quality: settings.quality, name: this.playerName, reticle: this.reticle }));
     } catch {
       /* ignore */
     }
@@ -2485,6 +2494,7 @@ export class Game {
       lockRetry: this.lockRetry,
       ctrlCrouch: this.input.ctrlCrouch,
       scoped: this.vm.scoped,
+      reticle: this.reticle,
       aiming: this.vm.adsT > 0.5,
       crouched: this.player.crouched,
       popup: this.popup,

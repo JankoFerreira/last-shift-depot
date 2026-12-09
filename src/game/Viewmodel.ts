@@ -243,20 +243,40 @@ export class Viewmodel {
     }
     if (a.scope && !d.scope) {
       const part = new THREE.Group();
-      const y = d.sightY + 0.03;
+      // magnified scopes sit on top (the screen shows the scope view); reflex sights sit right on the
+      // line you aim along, so the dot is where the bullet goes and nothing blocks the window
+      const y = a.scope <= 2 ? d.sightY : d.sightY + 0.03;
       const z = d.adsZ * 0.2 - 0.05;
       if (a.scope <= 2) {
-        // reflex sights: a small open frame with a glowing dot
-        const base = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.05), dark);
-        base.position.set(0, y - 0.018, z);
-        part.add(base);
-        const frame = new THREE.Mesh(new THREE.TorusGeometry(a.scope === 2 ? 0.02 : 0.015, 0.003, 6, 20), dark);
+        // a thin open frame, mounted from below; the glass in the middle stays clear
+        const R = a.scope === 2 ? 0.024 : 0.02;
+        const frame = new THREE.Mesh(new THREE.TorusGeometry(R, 0.0018, 6, 28), dark);
         frame.position.set(0, y, z - 0.015);
         part.add(frame);
-        const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0025, 10), new THREE.MeshBasicMaterial({ color: a.scope === 2 ? 0x5fd0ff : 0xff2a2a }));
-        dot.position.set(0, y, z - 0.012);
-        dot.rotation.y = Math.PI;
-        part.add(dot);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.01, 0.04), dark);
+        base.position.set(0, y - R - 0.006, z - 0.01);
+        part.add(base);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.006, 0.006), dark);
+        post.position.set(0, y - R - 0.0005, z - 0.015);
+        part.add(post);
+        // the reticle: a tiny crisp dot inside a thin ring (holo: a bigger blue ring with ticks)
+        const col = a.scope === 2 ? 0x5fd0ff : 0xff2a2a;
+        const retMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+        const ret = new THREE.Group();
+        ret.position.set(0, y, z - 0.013);
+        ret.renderOrder = 5;
+        ret.add(new THREE.Mesh(new THREE.CircleGeometry(0.00055, 10), retMat));
+        const rr = a.scope === 2 ? 0.0085 : 0.0055;
+        ret.add(new THREE.Mesh(new THREE.RingGeometry(rr, rr + 0.0006, 40), retMat));
+        if (a.scope === 2)
+          for (let i = 0; i < 4; i++) {
+            const t = new THREE.Mesh(new THREE.PlaneGeometry(0.0006, 0.0028), retMat);
+            const ang = (i * Math.PI) / 2;
+            t.position.set(Math.sin(ang) * (rr + 0.0022), Math.cos(ang) * (rr + 0.0022), 0);
+            t.rotation.z = -ang;
+            ret.add(t);
+          }
+        part.add(ret);
       } else {
         const len = a.scope === 4 ? 0.24 : 0.16;
         const r = a.scope === 4 ? 0.02 : 0.017;
@@ -276,6 +296,11 @@ export class Viewmodel {
         part.add(lens);
       }
       add(part, 'scope');
+    }
+    // an add-on reflex sight replaces the gun's own built-in sight reticle (no double dots)
+    if (m.reticle) {
+      const builtIn = m.reticle.parent && m.reticle.parent !== m.group ? m.reticle.parent : m.reticle;
+      builtIn.visible = !(a.scope && a.scope <= 2 && !d.scope);
     }
     if (a.grip) {
       const part = new THREE.Group();

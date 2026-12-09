@@ -28,9 +28,39 @@ body { font-family: var(--font); color: var(--ink); user-select: none; -webkit-f
 .scope { position: fixed; inset: 0; pointer-events: none; }
 .scope-hole { position: absolute; left: 50%; top: 50%; width: 82vmin; height: 82vmin; transform: translate(-50%,-50%); border-radius: 50%;
   box-shadow: 0 0 0 200vmax #000, inset 0 0 6vmin 2vmin rgba(0,0,0,0.85); }
-.scope .sx { position: absolute; left: calc(50% - 41vmin); width: 82vmin; top: 50%; height: 1px; background: rgba(0,0,0,0.9); }
-.scope .sy { position: absolute; top: calc(50% - 41vmin); height: 82vmin; left: 50%; width: 1px; background: rgba(0,0,0,0.9); }
-.scope .sdot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #ff2a3a; box-shadow: 0 0 6px #ff2a3a; }
+/* duplex reticle: thick posts from the edge, fine wires to a small clear gap in the middle (nothing sits on the target) */
+.scope { --R: 41vmin; --inner: 13vmin; --gap: 0.9vmin; --post: 0.55vmin; }
+.scope i { position: absolute; display: block; }
+.scope .post { background: rgba(0,0,0,0.92); }
+.scope .pl, .scope .pr { top: calc(50% - var(--post) / 2); height: var(--post); width: calc(var(--R) - var(--inner)); }
+.scope .pl { left: calc(50% - var(--R)); }
+.scope .pr { left: calc(50% + var(--inner)); }
+.scope .pt, .scope .pb { left: calc(50% - var(--post) / 2); width: var(--post); height: calc(var(--R) - var(--inner)); }
+.scope .pt { top: calc(50% - var(--R)); }
+.scope .pb { top: calc(50% + var(--inner)); }
+/* fine wires: dark with a faint light edge so they show on dark backgrounds too */
+.scope .wire { background: rgba(0,0,0,0.85); box-shadow: 0 0 0 0.5px rgba(255,255,255,0.35); }
+.scope .wl, .scope .wr { top: 50%; height: 1px; margin-top: -0.5px; width: calc(var(--inner) - var(--gap)); }
+.scope .wl { left: calc(50% - var(--inner)); }
+.scope .wr { left: calc(50% + var(--gap)); }
+.scope .wt, .scope .wb { left: 50%; width: 1px; margin-left: -0.5px; height: calc(var(--inner) - var(--gap)); }
+.scope .wt { top: calc(50% - var(--inner)); }
+.scope .wb { top: calc(50% + var(--gap)); }
+/* mil-dots: small marks along the wires (style "mil") */
+.scope .ticks { display: none; }
+.scope.ret-mil .ticks { display: block; }
+.scope .th { left: calc(50% - var(--inner)); width: calc(var(--inner) * 2); top: calc(50% - 0.45vmin); height: 0.9vmin;
+  background: radial-gradient(circle, rgba(0,0,0,0.9) 0 0.22vmin, transparent 0.26vmin) center / 3vmin 0.9vmin repeat-x;
+  -webkit-mask: linear-gradient(90deg, #000 0 calc(50% - 2vmin), transparent calc(50% - 2vmin) calc(50% + 2vmin), #000 calc(50% + 2vmin)); mask: linear-gradient(90deg, #000 0 calc(50% - 2vmin), transparent calc(50% - 2vmin) calc(50% + 2vmin), #000 calc(50% + 2vmin)); }
+.scope .tv { top: calc(50% - var(--inner)); height: calc(var(--inner) * 2); left: calc(50% - 0.45vmin); width: 0.9vmin;
+  background: radial-gradient(circle, rgba(0,0,0,0.9) 0 0.22vmin, transparent 0.26vmin) center / 0.9vmin 3vmin repeat-y;
+  -webkit-mask: linear-gradient(180deg, #000 0 calc(50% - 2vmin), transparent calc(50% - 2vmin) calc(50% + 2vmin), #000 calc(50% + 2vmin)); mask: linear-gradient(180deg, #000 0 calc(50% - 2vmin), transparent calc(50% - 2vmin) calc(50% + 2vmin), #000 calc(50% + 2vmin)); }
+/* the centre: nothing for "open" and "mil" (the wires point at it); a crisp 2 px dot, no glow, for "dot" */
+.scope .sdot { display: none; left: 50%; top: 50%; width: 2px; height: 2px; margin: -1px; background: #ff3344; }
+.scope.ret-dot .sdot { display: block; }
+.reticle-pick { margin-top: 12px; text-align: left; }
+.reticle-pick > span { font: 600 11px var(--mono, monospace); letter-spacing: 0.1em; color: #8a93a0; text-transform: uppercase; }
+.reticle-pick .seg { grid-template-columns: repeat(3, 1fr); margin-top: 6px; }
 .hitmarker { position: fixed; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; pointer-events: none; }
 .hitmarker i { position: absolute; width: 3px; height: 11px; background: #fff; left: -1.5px; top: -5.5px; box-shadow: 0 0 3px rgba(0,0,0,0.7); }
 .hitmarker i:nth-child(1) { transform: rotate(45deg) translateY(-12px); }

@@ -126,7 +126,7 @@ export const BONUS_SHARE = 0.2;
 export const bonusCap = (entry: number) => Math.min(100, Math.round(entry * BONUS_SHARE));
 
 /** Coins everyone starts with (and what the season reset puts everyone back to). */
-export const FRESH_COINS = 1000;
+export const FRESH_COINS = 3000;
 /** Each time you use the same call-in in one match it costs this much more. */
 export const CALL_ESCALATION = 1.5;
 export const callPrice = (base: number, used: number) => Math.round(base * CALL_ESCALATION ** used);

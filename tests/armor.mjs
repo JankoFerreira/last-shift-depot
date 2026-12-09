@@ -51,7 +51,7 @@ try {
   await signUp(A, NA);
   topUp(NA, 8000);
   await st(A, () => window.__lastShift.refreshAccount());
-  await until(A, () => window.__lastShift.net.account.coins === 9000);
+  await until(A, () => window.__lastShift.net.account.coins === 11000);
 
   // ---------------------------------------------------------------- the store
   await A.click('[data-testid=open-store]');
@@ -63,7 +63,7 @@ try {
   await until(A, () => window.__lastShift.profile?.equipped.armor === 'armor-plate');
   await A.click('[data-testid=buy-helm-ballistic]');
   await until(A, () => window.__lastShift.profile?.equipped.helmet === 'helm-ballistic');
-  check('Armour and helmets can be bought, and are worn straight away', (await coins(A)) === 9000 - 3000 - 1200 - 500, `coins ${await coins(A)}`);
+  check('Armour and helmets can be bought, and are worn straight away', (await coins(A)) === 11000 - 3000 - 1200 - 500, `coins ${await coins(A)}`);
   await A.click('[data-testid=equip-armor-jugg]');
   await until(A, () => window.__lastShift.profile?.equipped.armor === 'armor-jugg');
   await A.click('[data-testid=equip-armor-plate]');

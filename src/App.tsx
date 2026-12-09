@@ -351,10 +351,19 @@ export default function App() {
         </div>
         <canvas ref={mapRef} width={512} height={512} />
       </div>
-      <div ref={scopeRef} className="scope" style={{ display: 'none' }}>
+      <div ref={scopeRef} className={`scope ret-${hud?.reticle ?? 'open'}`} data-testid="scope" style={{ display: 'none' }}>
         <div className="scope-hole" />
-        <i className="sx" />
-        <i className="sy" />
+        {/* duplex reticle: thick posts outside, fine wires inside, a clear gap in the middle */}
+        <i className="post pl" />
+        <i className="post pr" />
+        <i className="post pt" />
+        <i className="post pb" />
+        <i className="wire wl" />
+        <i className="wire wr" />
+        <i className="wire wt" />
+        <i className="wire wb" />
+        <i className="ticks th" />
+        <i className="ticks tv" />
         <i className="sdot" />
       </div>
       <div ref={vigRef} className="vignette" />
@@ -571,7 +580,7 @@ export default function App() {
             {mode === 'coop' && !inRoom && !hud?.account && (
               <div className="lobby">
                 <div className="section-label">CO-OP NEEDS A PROFILE</div>
-                <p className="tag">Create a free profile to play with friends. You start with 1,000 coins for battle entries, traps, skins and better guns.</p>
+                <p className="tag">Create a free profile to play with friends. You start with 3,000 coins for battle entries, traps, skins and better guns.</p>
                 <button className="primary" data-testid="open-login" onClick={() => setShowLogin(true)}>
                   {auth.status === 'signed-in' ? 'CONNECTING…' : 'SIGN IN / CREATE PROFILE'}
                 </button>
@@ -778,6 +787,24 @@ export default function App() {
                 Play fullscreen (also lets Ctrl crouch safely)
               </label>
               {hud && <QualityPicker value={hud.quality} onChange={(q) => g().setQuality(q)} />}
+            {hud && (
+              <div className="reticle-pick">
+                <span>Scope reticle</span>
+                <div className="seg">
+                  {(
+                    [
+                      ['open', 'OPEN CROSS'],
+                      ['mil', 'MIL-DOTS'],
+                      ['dot', 'FINE DOT'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button key={id} className={hud.reticle === id ? 'sel' : ''} data-testid={`reticle-${id}`} onClick={() => g().setReticle(id)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
               {hud && hud.best > 0 && (
                 <span className="best">
                   Best on {DIFFICULTIES[diff].label}: {hud.best.toLocaleString()}

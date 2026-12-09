@@ -320,6 +320,28 @@ export function createApp(dataDir: string) {
 
   const reset = seasonReset();
   if (reset) console.log(`[season] fresh start: ${reset} player(s) back to ${FRESH_COINS} coins, nothing owned`);
+  /** Season 1 started on 1,000 coins, which was too little: everyone who already has a profile gets +2,000 once. */
+  const topUp = () => {
+    if (DB.db.prepare("SELECT value FROM game_meta WHERE key = 'topup:season1-3000'").get()) return 0;
+    const at = Date.now();
+    DB.db.exec('BEGIN');
+    try {
+      // only needed where the 1,000-coin reset already ran; a fresh reset gives 3,000 by itself
+      const old = reset ? [] : (DB.db.prepare('SELECT user_id FROM game_profiles').all() as { user_id: string }[]);
+      for (const u of old) {
+        DB.db.prepare('UPDATE game_profiles SET coins = coins + 2000 WHERE user_id = ?').run(u.user_id);
+        DB.db.prepare('INSERT INTO game_ledger (user_id, delta, reason, at) VALUES (?, ?, ?, ?)').run(u.user_id, 2000, 'season top-up', at);
+      }
+      DB.db.prepare("INSERT INTO game_meta (key, value) VALUES ('topup:season1-3000', ?)").run(String(at));
+      DB.db.exec('COMMIT');
+      return old.length;
+    } catch (e) {
+      DB.db.exec('ROLLBACK');
+      throw e;
+    }
+  };
+  const topped = topUp();
+  if (topped) console.log(`[season] top-up: ${topped} player(s) +2000 coins`);
 
   const addWin = (userId: string) => DB.prepare('UPDATE game_profiles SET wins = wins + 1 WHERE user_id = ?').bind(userId).runSync();
 

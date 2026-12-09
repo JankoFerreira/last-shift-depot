@@ -42,12 +42,28 @@ createApp(dir); // only once
 const db = new DatabaseSync(path.join(dir, 'lastshift.db'));
 const row = (id) => db.prepare('SELECT coins, wins, owned, equipped FROM game_profiles WHERE user_id = ?').get(id);
 const bro = row('bro'), me = row('janko');
-check('The fresh start puts everyone on 1,000 coins', bro.coins === 1000 && me.coins === 1000, `bro ${bro.coins}, janko ${me.coins}`);
+check('The fresh start puts everyone on 3,000 coins', bro.coins === 3000 && me.coins === 3000, `bro ${bro.coins}, janko ${me.coins}`);
 check('…with nothing owned or equipped (no railgun, no armour, no mastery)', bro.owned === '[]' && bro.equipped === '{}' && me.owned === '[]');
 check('…and no wins or stats', bro.wins === 0 && db.prepare('SELECT COUNT(*) n FROM game_stats').get().n === 0);
 check('The old profiles are kept in a backup table', db.prepare("SELECT coins FROM game_profiles_s0 WHERE user_id = 'bro'").get().coins === 190000);
 check('The reset is in the coin ledger, once', db.prepare("SELECT COUNT(*) n FROM game_ledger WHERE reason = 'season reset'").get().n === 2);
 db.close();
+
+// ---------------------------------------------------------------- the +2,000 top-up where the 1,000-coin reset already ran
+const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-topup-'));
+createApp(dir2);
+const d2 = new DatabaseSync(path.join(dir2, 'lastshift.db'));
+d2.exec("DELETE FROM game_meta WHERE key = 'topup:season1-3000'"); // as if the server ran the old (1,000) version
+for (const id of ['bro', 'janko']) d2.prepare('INSERT INTO auth_users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)').run(id, `${id}@x.test`, 'x', Date.now());
+d2.prepare('INSERT INTO game_profiles (user_id, coins, created_at) VALUES (?, ?, ?)').run('bro', 1000, Date.now());
+d2.prepare('INSERT INTO game_profiles (user_id, coins, created_at) VALUES (?, ?, ?)').run('janko', 400, Date.now());
+d2.close();
+createApp(dir2);
+createApp(dir2);
+const d3 = new DatabaseSync(path.join(dir2, 'lastshift.db'));
+const c = (id) => d3.prepare('SELECT coins FROM game_profiles WHERE user_id = ?').get(id).coins;
+check('Players already reset to 1,000 get +2,000 once', c('bro') === 3000 && c('janko') === 2400, `bro ${c('bro')}, janko ${c('janko')}`);
+d3.close();
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} economy checks passed.`);
 process.exit(results.every(Boolean) ? 0 : 1);

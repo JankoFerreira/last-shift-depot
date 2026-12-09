@@ -31,18 +31,18 @@ try {
 
   check('Signed out, the menu offers SIGN IN / CREATE PROFILE', (await A.locator('[data-testid=open-login-top]').count()) === 1);
   await signUp(A, NAME);
-  check('A new profile starts with 1,000 coins', (await coins(A)) === 1000);
+  check('A new profile starts with 3,000 coins', (await coins(A)) === 3000);
   check('The coin balance shows on the menu', /100/.test(await A.locator('[data-testid=coins-top]').innerText()));
 
   // ---------------------------------------------------------------- store
   await A.click('[data-testid=open-store]');
-  await A.waitForSelector('[data-testid=store-coins]:has-text("1,000"), [data-testid=store-coins]:has-text("1 000"), [data-testid=store-coins]:has-text("1000")');
+  await A.waitForSelector('[data-testid=store-coins]:has-text("3,000"), [data-testid=store-coins]:has-text("3 000"), [data-testid=store-coins]:has-text("3000")');
   await A.screenshot({ path: `${SHOTS}/store-01-skins.png` });
   await A.click('[data-testid=buy-skin-desert]');
-  await until(A, () => window.__lastShift.net?.account?.coins === 940);
-  check('Buying a 60-coin skin leaves 940 coins', true);
+  await until(A, () => window.__lastShift.net?.account?.coins === 2940);
+  check('Buying a 60-coin skin leaves 2,940 coins', true);
   check('A bought skin is equipped straight away', /EQUIPPED/.test(await A.locator('[data-testid=item-skin-desert]').innerText()));
-  await until(A, () => window.__lastShift.net?.account?.coins === 940);
+  await until(A, () => window.__lastShift.net?.account?.coins === 2940);
   check('The game sees the new balance', true);
   await A.click('[data-testid=store-tab-gun]');
   check('You can’t buy what you can’t afford', await A.locator('[data-testid=buy-wpn-arc]').isDisabled());
@@ -71,7 +71,7 @@ try {
   const before = await st(A, () => window.__lastShift.vm.slots.join(','));
   await A.keyboard.press('Digit1');
   await until(A, () => window.__lastShift.vm.slots.includes('shotgun'), null, 10000);
-  check('25 coins swaps your gun for your favourite', (await coins(A)) === 915, `${before} → ${await st(A, () => window.__lastShift.vm.slots.join(','))}, coins ${await coins(A)}`);
+  check('25 coins swaps your gun for your favourite', (await coins(A)) === 2915, `${before} → ${await st(A, () => window.__lastShift.vm.slots.join(','))}, coins ${await coins(A)}`);
   check('The favourite gun is in your hands', (await st(A, () => window.__lastShift.vm.id)) === 'shotgun');
   await until(A, () => !window.__lastShift.vm.busy);
   for (const [key, mod] of [['Digit2', 'scope'], ['Digit3', 'silencer'], ['Digit4', 'grip']]) {
@@ -80,14 +80,14 @@ try {
     await A.keyboard.press(key);
     await until(A, (m) => !!window.__lastShift.vm.mod[m], mod, 10000);
   }
-  check('Scope, silencer and grip fit for 40 coins each', (await coins(A)) === 795, `coins ${await coins(A)}`);
+  check('Scope, silencer and grip fit for 40 coins each', (await coins(A)) === 2795, `coins ${await coins(A)}`);
   check('A scope lets the gun zoom further', await st(A, () => window.__lastShift.vm.adsFov < window.__lastShift.vm.def.adsFov), `ADS FOV ${await st(A, () => window.__lastShift.vm.def.adsFov)} → ${await st(A, () => window.__lastShift.vm.adsFov)}`);
   check('A grip cuts recoil', (await st(A, () => window.__lastShift.vm.recoilMul)) < 1);
   await A.keyboard.press('KeyU');
   await A.waitForSelector('[data-testid=upmenu]');
   await A.keyboard.press('Digit2');
   await sleep(500);
-  check('You can’t fit the same thing twice', (await coins(A)) === 795);
+  check('You can’t fit the same thing twice', (await coins(A)) === 2795);
   if (await A.locator('[data-testid=upmenu]').count()) await A.keyboard.press('KeyU');
 
   // ---------------------------------------------------------------- rockets
@@ -146,7 +146,7 @@ try {
   await D.click('[data-testid=att-rifle-scope-1] ~ .att-opt, .att-row:first-child .att-opt:first-of-type');
   await until(D, () => !window.__lastShift.vm.attOf('rifle').scope, null, 10000);
   check('You can take an upgrade off again', true);
-  check('Coins: 1,000 − 50 − 40 = 910', (await coins(D)) === 910);
+  check('Coins: 3,000 − 50 − 40 = 2,910', (await coins(D)) === 2910);
   const r2 = await st(D, () => fetch('/api/game/equip', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slot: 'att', gun: 'rifle', kind: 'scope', tier: 4 }) }).then((r) => r.status));
   check('The server won’t fit an upgrade you haven’t bought', r2 === 400);
 
