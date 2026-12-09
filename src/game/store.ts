@@ -2,10 +2,10 @@
 // Prices are checked on the server (server/app.ts imports this file).
 import type { SkinColors } from './skins';
 import { ATT_GUNS, ATT_GUN_NAMES, ATT_TIERS, attId, type AttKind, type AttSet } from './attachments';
-import { COSMETICS, CRATE_SKINS, VARIANTS, VEHICLES, type CosSlot } from './extras';
+import { COSMETICS, CRATE_SKINS, FRESH_COINS, TITLES, VARIANTS, VEHICLES, type CosSlot } from './extras';
 import { HELMETS, VESTS } from './armor';
 
-export type StoreKind = 'skin' | 'gunskin' | 'pistol' | 'att' | 'gun' | 'vehicle' | 'cosmetic' | 'variant' | 'armor' | 'helmet';
+export type StoreKind = 'skin' | 'gunskin' | 'pistol' | 'att' | 'gun' | 'vehicle' | 'cosmetic' | 'variant' | 'armor' | 'helmet' | 'title';
 
 export interface StoreItem {
   id: string;
@@ -72,6 +72,7 @@ for (const [id, v] of Object.entries(VEHICLES)) STORE.push({ id: `veh-${id}`, ki
 for (const c of COSMETICS) STORE.push({ id: c.id, kind: 'cosmetic', name: c.name, price: c.price, blurb: c.blurb, slot: c.slot, crate: c.crate });
 for (const [id, v] of Object.entries(VESTS)) STORE.push({ id, kind: 'armor', name: v.name, price: v.price, blurb: v.blurb });
 for (const [id, h] of Object.entries(HELMETS)) STORE.push({ id, kind: 'helmet', name: h.name, price: h.price, blurb: h.blurb });
+for (const [id, t] of Object.entries(TITLES)) STORE.push({ id, kind: 'title', name: t.name, price: t.price, blurb: t.gold ? 'Gold, glowing title before your name. The flex of all flexes.' : 'Shown before your name on name tags, the scoreboard and in the lobby.' });
 for (const [id, v] of Object.entries(VARIANTS)) STORE.push({ id: `var-${id}`, kind: 'variant', name: v.name, price: v.price, blurb: v.blurb });
 
 // gun attachments: every tier each gun can take
@@ -86,13 +87,15 @@ export const STORE_BY_ID: Record<string, StoreItem> = Object.fromEntries(STORE.m
 
 /** In-match upgrades paid with coins (battle and missions). */
 export const UPGRADES = {
-  swap: { name: 'Swap to your favourite gun', price: 1 },
-  scope: { name: 'Scope', price: 2 },
-  silencer: { name: 'Silencer', price: 2 },
-  grip: { name: 'Grip', price: 2 },
-  mag: { name: 'Bigger magazine', price: 2 },
-  armor: { name: 'Armour plates', price: 10 },
+  swap: { name: 'Swap to your favourite gun', price: 25 },
+  scope: { name: 'Scope', price: 40 },
+  silencer: { name: 'Silencer', price: 40 },
+  grip: { name: 'Grip', price: 40 },
+  mag: { name: 'Bigger magazine', price: 30 },
+  armor: { name: 'Armour plates', price: 75 },
 } as const;
+/** Swapping to a premium store gun mid-match costs this instead. */
+export const PREMIUM_SWAP_PRICE = 75;
 export type UpgradeId = keyof typeof UPGRADES;
 
 export interface Profile {
@@ -117,6 +120,8 @@ export interface Profile {
     /** body armour and helmet you wear ('' for none) */
     armor: string;
     helmet: string;
+    /** prestige title id ('' for none) */
+    title: string;
     /** mastery camo level chosen per gun */
     gcamo: Record<string, number>;
     /** kills per gun (server-counted) */
@@ -124,4 +129,4 @@ export interface Profile {
   };
 }
 
-export const STARTING_COINS = 100;
+export const STARTING_COINS = FRESH_COINS;

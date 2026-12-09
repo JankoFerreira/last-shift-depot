@@ -5,7 +5,7 @@ import type { Game } from '../Game';
 import type { Input } from '../Input';
 import type { NetMsg } from '../Net';
 import type { Battle } from './Battle';
-import { CALLS, type CallId } from '../extras';
+import { CALLS, callPrice, type CallId } from '../extras';
 import { ATT_GUNS, ATT_KINDS, type AttSet } from '../attachments';
 import type { WeaponId } from '../weapons';
 import { buildAirdrop, buildDrone, buildSmokeColumn } from './extrasModels';
@@ -78,16 +78,21 @@ export class CallIns {
     return [...this.g.remotes.values()].filter((r) => r.alive || r.lives > 0).map((r) => ({ id: r.id, name: r.name }));
   }
 
+  /** times each call-in was used this match: every repeat costs 50% more */
+  private used: Partial<Record<CallId, number>> = {};
   options() {
     const coins = this.g.net?.account?.coins ?? 0;
-    return (Object.entries(CALLS) as [CallId, (typeof CALLS)[CallId]][]).map(([id, c]) => ({
+    return (Object.entries(CALLS) as [CallId, (typeof CALLS)[CallId]][]).map(([id, c]) => {
+      const price = callPrice(c.price, this.used[id] ?? 0);
+      return {
       id,
       key: c.key,
       label: c.name,
-      price: c.price,
+      price,
       blurb: c.blurb,
-      why: coins < c.price ? 'Not enough coins' : id === 'drone' && this.drone ? 'Drone already up' : id === 'uav' && this.uavT > 0 ? 'Scan running' : '',
-    }));
+      why: coins < price ? 'Not enough coins' : id === 'drone' && this.drone ? 'Drone already up' : id === 'uav' && this.uavT > 0 ? 'Scan running' : '',
+      };
+    });
   }
 
   private async buy(id: CallId) {
@@ -95,6 +100,7 @@ export class CallIns {
     if (o.why) return this.note(o.why);
     const err = await this.g.net!.call(id);
     if (err) return this.note(err);
+    this.used[id] = (this.used[id] ?? 0) + 1;
     this.menu = false;
     this.g.audio.play('beep', { volume: 0.6 });
     const at = this.aimPoint();

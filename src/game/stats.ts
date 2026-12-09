@@ -66,6 +66,8 @@ export const emptyCareer = (): Career => ({
 export interface ScoreRow {
   id: string;
   name: string;
+  /** prestige title id */
+  title?: string;
   k: number;
   d: number;
   /** headshot kills */

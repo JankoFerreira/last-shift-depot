@@ -10,12 +10,18 @@ import { D1Shim } from './auth/d1';
 import { STORE_BY_ID, STARTING_COINS, type Profile } from '../src/game/store';
 import { ATT_GUNS, ATT_TIERS, attId, type AttKind } from '../src/game/attachments';
 import { MAX_KILL_DIST, STAT_CAPS, emptyCareer, kd, pct, type Career, type StatMsg } from '../src/game/stats';
+import { FRESH_COINS } from '../src/game/extras';
 import { COS_BY_ID, CRATE_PRICE, MASTERY_GUNS, MASTERY_LEVELS, masteryLevel } from '../src/game/extras';
 import { STORE } from '../src/game/store';
 // bundled as text by esbuild (see the build:server script)
 import authSql from './auth/kit/0001_ferion_auth.sql';
 
 const PRIMARY_IDS = ['smg', 'shotgun', 'rifle', 'marksman'];
+
+// battle rules the WebSocket server (server/index.mjs) needs
+export { BATTLE_ENTRY, bonusCap, callPrice, prizesFor } from '../src/game/extras';
+export { ARMOR_REFILL_PRICE } from '../src/game/armor';
+export { PREMIUM_SWAP_PRICE, UPGRADES } from '../src/game/store';
 
 export function createApp(dataDir: string) {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -29,6 +35,10 @@ export function createApp(dataDir: string) {
       owned      TEXT NOT NULL DEFAULT '[]',
       equipped   TEXT NOT NULL DEFAULT '{}',
       created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS game_meta (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS game_stats (
       user_id TEXT PRIMARY KEY,
@@ -90,6 +100,7 @@ export function createApp(dataDir: string) {
         dance: eq.dance || '',
         armor: eq.armor || '',
         helmet: eq.helmet || '',
+        title: eq.title || '',
         gcamo: eq.gcamo && typeof eq.gcamo === 'object' ? eq.gcamo : {},
         mastery: eq.mastery && typeof eq.mastery === 'object' ? eq.mastery : {},
       },
@@ -157,6 +168,32 @@ export function createApp(dataDir: string) {
     }
     return report;
   };
+  /**
+   * Season 1 (Dec 2026): entry-price battles replace stakes, so everyone starts again from fresh:
+   * coins back to FRESH_COINS, nothing owned or equipped, no mastery, wins or stats. Runs once;
+   * the old profiles and stats are kept in *_s0 backup tables.
+   */
+  const seasonReset = () => {
+    const done = DB.db.prepare("SELECT value FROM game_meta WHERE key = 'reset:season1'").get();
+    if (done) return 0;
+    DB.db.exec('BEGIN');
+    try {
+      DB.db.exec('CREATE TABLE IF NOT EXISTS game_profiles_s0 AS SELECT * FROM game_profiles');
+      DB.db.exec('CREATE TABLE IF NOT EXISTS game_stats_s0 AS SELECT * FROM game_stats');
+      const users = DB.db.prepare('SELECT user_id, coins FROM game_profiles').all() as { user_id: string; coins: number }[];
+      const at = Date.now();
+      for (const u of users) DB.db.prepare('INSERT INTO game_ledger (user_id, delta, reason, at) VALUES (?, ?, ?, ?)').run(u.user_id, FRESH_COINS - u.coins, 'season reset', at);
+      DB.db.prepare("UPDATE game_profiles SET coins = ?, wins = 0, owned = '[]', equipped = '{}'").run(FRESH_COINS);
+      DB.db.exec('DELETE FROM game_stats');
+      DB.db.prepare("INSERT INTO game_meta (key, value) VALUES ('reset:season1', ?)").run(String(at));
+      DB.db.exec('COMMIT');
+      return users.length;
+    } catch (e) {
+      DB.db.exec('ROLLBACK');
+      throw e;
+    }
+  };
+
   for (const r of undoMasterySkips()) console.log(`[mastery] undid ${r.skips} skip(s) on ${r.gun} for ${r.user}: kills ${r.before} → ${r.after}, refunded ${r.refund} coins`);
 
   // ---------------------------------------------------------------- stats
@@ -281,6 +318,9 @@ export function createApp(dataDir: string) {
       .sort((a, b) => b.wins - a.wins || b.kills - a.kills);
   };
 
+  const reset = seasonReset();
+  if (reset) console.log(`[season] fresh start: ${reset} player(s) back to ${FRESH_COINS} coins, nothing owned`);
+
   const addWin = (userId: string) => DB.prepare('UPDATE game_profiles SET wins = wins + 1 WHERE user_id = ?').bind(userId).runSync();
 
   /** The signed-in user for a WebSocket upgrade (reads the session cookie). */
@@ -353,7 +393,7 @@ export function createApp(dataDir: string) {
       const lvl = Number(tier) || 0;
       if (!gun || !MASTERY_GUNS.includes(gun) || lvl < 0 || lvl > masteryLevel(eq.mastery[gun] ?? 0)) return c.json({ error: 'Not unlocked yet' }, 400);
       eq.gcamo = { ...eq.gcamo, [gun]: lvl };
-    } else if (slot === 'skin' || slot === 'gunskin' || slot === 'pistol' || slot === 'armor' || slot === 'helmet') {
+    } else if (slot === 'skin' || slot === 'gunskin' || slot === 'pistol' || slot === 'armor' || slot === 'helmet' || slot === 'title') {
       if (item && (!me.owned.includes(item) || STORE_BY_ID[item]?.kind !== slot)) return c.json({ error: 'You don’t own that' }, 400);
       eq[slot] = item || '';
     } else return c.json({ error: 'Unknown slot' }, 400);

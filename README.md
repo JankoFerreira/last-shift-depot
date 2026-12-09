@@ -352,3 +352,17 @@ Counted on the server in room games (battles and co-op missions), so nobody can 
 - Battle maps are much bigger: Ember Island 800 m, Frostpeak 736 m, Dust Canyon 704 m, Ghost Town 576 m (the farm stays small for quick games), with more trees, rocks and animals. Colliders are looked up through a grid (`World.near`), so the extra trees don't slow movement down.
 - In battles every suit wears the map's camouflage (bought skins are toned towards it), visors barely glow, and name tags only show within 20 m and never on someone hiding.
 - **H** next to a tree climbs it; **hold H** on open ground for 3 s to dig a foxhole and duck into it (eyes just above the grass); **H** next to any foxhole gets in. **H** or **Space** gets out. Foxholes stay for the map and anyone can use them. Animals can't find hidden players and the free radar sweep doesn't show them (a paid UAV scan does). You can shoot from both. `npm run test:hide` checks it all.
+
+## Battle economy (Season 1)
+
+Stakes and the doubled pot are gone (they let players farm coins). Every battle map has an **entry price**, paid once (the map breaks are free), and prizes go by finishing place, never adding up to more than everyone paid in:
+
+| Map | Entry | 1v1 winner |
+| --- | --- | --- |
+| Outskirts Farm | 250 | 500 |
+| Ghost Town | 1,000 | 2,000 |
+| Dust Canyon | 1,500 | 3,000 |
+| Frostpeak | 2,000 | 4,000 |
+| Ember Island | 3,000 | 6,000 |
+
+Prizes as multiples of the entry: 2 players 2× / 0; 3 players 2× / 1× / 0; 4 players 2.2× / 1.3× / 0.5× / 0. The host can pick **Practice** instead (free, no prizes, no bonuses). Bonuses are capped at 20% of the entry (max 100). Coin sinks: in-match upgrades (25–75), call-ins that cost 50% more each repeat, and prestige titles (2,500–40,000) shown over your name. Everyone started Season 1 fresh on 1,000 coins (old profiles kept in `game_profiles_s0`). Rules live in `src/game/extras.ts`; `npm run test:economy` checks them.

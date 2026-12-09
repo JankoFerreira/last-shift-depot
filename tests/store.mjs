@@ -31,21 +31,22 @@ try {
 
   check('Signed out, the menu offers SIGN IN / CREATE PROFILE', (await A.locator('[data-testid=open-login-top]').count()) === 1);
   await signUp(A, NAME);
-  check('A new profile starts with 100 coins', (await coins(A)) === 100);
+  check('A new profile starts with 1,000 coins', (await coins(A)) === 1000);
   check('The coin balance shows on the menu', /100/.test(await A.locator('[data-testid=coins-top]').innerText()));
 
   // ---------------------------------------------------------------- store
   await A.click('[data-testid=open-store]');
-  await A.waitForSelector('[data-testid=store-coins]:has-text("100")');
+  await A.waitForSelector('[data-testid=store-coins]:has-text("1,000"), [data-testid=store-coins]:has-text("1 000"), [data-testid=store-coins]:has-text("1000")');
   await A.screenshot({ path: `${SHOTS}/store-01-skins.png` });
   await A.click('[data-testid=buy-skin-desert]');
-  await until(A, () => document.querySelector('[data-testid=store-coins]')?.textContent?.includes('40'));
-  check('Buying a 60-coin skin leaves 40 coins', true);
+  await until(A, () => window.__lastShift.net?.account?.coins === 940);
+  check('Buying a 60-coin skin leaves 940 coins', true);
   check('A bought skin is equipped straight away', /EQUIPPED/.test(await A.locator('[data-testid=item-skin-desert]').innerText()));
-  await until(A, () => window.__lastShift.net?.account?.coins === 40);
+  await until(A, () => window.__lastShift.net?.account?.coins === 940);
   check('The game sees the new balance', true);
-  check('You can’t buy what you can’t afford', await A.locator('[data-testid=buy-skin-gold]').isDisabled());
-  const r = await st(A, () => fetch('/api/game/buy', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ item: 'skin-gold' }) }).then((r) => r.status));
+  await A.click('[data-testid=store-tab-gun]');
+  check('You can’t buy what you can’t afford', await A.locator('[data-testid=buy-wpn-arc]').isDisabled());
+  const r = await st(A, () => fetch('/api/game/buy', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ item: 'wpn-arc' }) }).then((r) => r.status));
   check('The server refuses it too', r === 400 || r === 402, `HTTP ${r}`);
   await A.click('[data-testid=store-tab-pistol]');
   check('Starting pistols are for sale', (await A.locator('[data-testid=item-pistol-magnum]').count()) === 1);
@@ -70,7 +71,7 @@ try {
   const before = await st(A, () => window.__lastShift.vm.slots.join(','));
   await A.keyboard.press('Digit1');
   await until(A, () => window.__lastShift.vm.slots.includes('shotgun'), null, 10000);
-  check('1 coin swaps your gun for your favourite', (await coins(A)) === 39, `${before} → ${await st(A, () => window.__lastShift.vm.slots.join(','))}, coins ${await coins(A)}`);
+  check('25 coins swaps your gun for your favourite', (await coins(A)) === 915, `${before} → ${await st(A, () => window.__lastShift.vm.slots.join(','))}, coins ${await coins(A)}`);
   check('The favourite gun is in your hands', (await st(A, () => window.__lastShift.vm.id)) === 'shotgun');
   await until(A, () => !window.__lastShift.vm.busy);
   for (const [key, mod] of [['Digit2', 'scope'], ['Digit3', 'silencer'], ['Digit4', 'grip']]) {
@@ -79,14 +80,14 @@ try {
     await A.keyboard.press(key);
     await until(A, (m) => !!window.__lastShift.vm.mod[m], mod, 10000);
   }
-  check('Scope, silencer and grip fit for 2 coins each', (await coins(A)) === 33, `coins ${await coins(A)}`);
+  check('Scope, silencer and grip fit for 40 coins each', (await coins(A)) === 795, `coins ${await coins(A)}`);
   check('A scope lets the gun zoom further', await st(A, () => window.__lastShift.vm.adsFov < window.__lastShift.vm.def.adsFov), `ADS FOV ${await st(A, () => window.__lastShift.vm.def.adsFov)} → ${await st(A, () => window.__lastShift.vm.adsFov)}`);
   check('A grip cuts recoil', (await st(A, () => window.__lastShift.vm.recoilMul)) < 1);
   await A.keyboard.press('KeyU');
   await A.waitForSelector('[data-testid=upmenu]');
   await A.keyboard.press('Digit2');
   await sleep(500);
-  check('You can’t fit the same thing twice', (await coins(A)) === 33);
+  check('You can’t fit the same thing twice', (await coins(A)) === 795);
   if (await A.locator('[data-testid=upmenu]').count()) await A.keyboard.press('KeyU');
 
   // ---------------------------------------------------------------- rockets
@@ -145,7 +146,7 @@ try {
   await D.click('[data-testid=att-rifle-scope-1] ~ .att-opt, .att-row:first-child .att-opt:first-of-type');
   await until(D, () => !window.__lastShift.vm.attOf('rifle').scope, null, 10000);
   check('You can take an upgrade off again', true);
-  check('Coins: 100 − 50 − 40 = 10', (await coins(D)) === 10);
+  check('Coins: 1,000 − 50 − 40 = 910', (await coins(D)) === 910);
   const r2 = await st(D, () => fetch('/api/game/equip', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slot: 'att', gun: 'rifle', kind: 'scope', tier: 4 }) }).then((r) => r.status));
   check('The server won’t fit an upgrade you haven’t bought', r2 === 400);
 
@@ -159,12 +160,13 @@ try {
     await D.click('[data-testid=store-close]');
     await D.click('[data-testid=open-store]');
     await D.click('[data-testid=store-tab-gun]');
-    await D.waitForSelector('[data-testid=store-coins]:has-text("5010")');
+    await D.waitForSelector('[data-testid=store-coins]:has-text("5")');
     check('Six premium guns are for sale', (await D.locator('[data-testid^=item-wpn-]').count()) === 6);
     await D.screenshot({ path: `${SHOTS}/store-06-premium-guns.png` });
+    const d0 = await coins(D);
     await D.click('[data-testid=buy-wpn-warden]');
     await until(D, () => window.__lastShift.profile?.owned.includes('wpn-warden'), null, 10000);
-    check('Buying a premium gun costs its full price', (await coins(D)) === 4010);
+    check('Buying a premium gun costs its full price', (await coins(D)) === d0 - 1000, `${d0} → ${await coins(D)}`);
     check('…and makes it your favourite', (await st(D, () => window.__lastShift.profile.equipped.fav)) === 'warden');
     await D.click('[data-testid=store-close]');
     await D.click('[data-testid=mode-solo]').catch(() => {});

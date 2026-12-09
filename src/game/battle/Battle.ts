@@ -102,7 +102,12 @@ export interface BattleHud {
   maxLives: number;
   alive: number;
   total: number;
+  /** 1st prize (0 in practice) */
   pot: number;
+  /** what you won (null until the server pays out), your entry, practice */
+  myPrize: number | null;
+  entry: number;
+  practice: boolean;
   kills: number;
   feed: string[];
   prompt: string;
@@ -193,7 +198,10 @@ export class Battle {
   private flashT = 0;
   winnerId = '';
   winnerName = '';
+  /** 1st prize */
   pot: number;
+  /** what the server paid you at the end (null until then) */
+  myPrize: number | null = null;
   spears: Spear[] = [];
   lastAttacker = '';
   lastWeapon: WeaponId | 'lava' | 'blast' | '' = '';
@@ -302,7 +310,7 @@ export class Battle {
         this.phase = 'fight';
         this.radarT = RADAR_EVERY;
         if (g.isHost) this.pickTreasure();
-        g.showBanner('GO', 'Grab what you can. Last one standing takes the pot.', 2);
+        g.showBanner('GO', this.pot > 0 ? `Grab what you can. 1st place wins ${this.pot.toLocaleString('en-ZA')} coins.` : 'Grab what you can. Last one standing wins.', 2);
         g.audio.play('waveStart', { volume: 0.5 });
       }
     }
@@ -622,7 +630,7 @@ export class Battle {
     if (id === this.me) {
       // stats: who got me, with what, how far
       const kpos = by && by !== id ? g.remotes.get(by)?.pos : null;
-      g.net?.serverMsg({ t: 'died', by: by && by !== id ? by : '', w, hs, d: kpos ? Math.round(kpos.distanceTo(g.player.pos)) : 0 });
+      g.net?.serverMsg({ t: 'died', by: by && by !== id ? by : '', w, hs, d: kpos ? Math.round(kpos.distanceTo(g.player.pos)) : 0, out: this.lives <= 0 });
       this.streak = 0;
       g.flushStats();
     }
@@ -787,10 +795,10 @@ export class Battle {
     const g = this.g;
     if (winner === this.me) {
       this.place = 1;
-      g.showBanner('WINNER', this.pot > 0 ? `You take the pot: ${this.pot} coins` : 'Last one standing', 4);
+      g.showBanner('WINNER', this.pot > 0 ? `1st place: you win ${this.pot.toLocaleString('en-ZA')} coins` : 'Last one standing', 4);
       g.audio.play('waveClear', { volume: 0.7 });
       g.audio.play('coin', { volume: 0.8 });
-    } else g.showBanner(`${name.toUpperCase()} WINS`, this.pot > 0 ? `${name} takes the ${this.pot}-coin pot` : '', 4);
+    } else g.showBanner(`${name.toUpperCase()} WINS`, this.pot > 0 ? `${name} wins ${this.pot.toLocaleString('en-ZA')} coins` : '', 4);
     g.endBattleSoon(winner === this.me);
   }
 
@@ -1255,6 +1263,9 @@ export class Battle {
       alive: this.standing().length,
       total,
       pot: this.pot,
+      myPrize: this.myPrize,
+      entry: g.net?.entry ?? 0,
+      practice: !!g.net?.practice,
       kills: this.kills,
       feed: this.feed.filter((f) => this.matchT - f.t < 8).map((f) => f.text),
       prompt: this.prompt(),

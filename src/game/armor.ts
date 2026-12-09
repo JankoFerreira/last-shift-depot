@@ -92,7 +92,7 @@ export const VEST_BY_CODE = Object.fromEntries(Object.entries(VESTS).map(([id, v
 export const HELMET_BY_CODE = Object.fromEntries(Object.entries(HELMETS).map(([id, h]) => [h.code, id])) as Record<string, HelmetId>;
 
 /** In-match refill (U, 6): vest back to full, plates and helmet back on. */
-export const ARMOR_REFILL_PRICE = 10;
+export const ARMOR_REFILL_PRICE = 75;
 /** Without a vest, plates you pick up or buy give you this much. */
 export const BARE_ARMOR = 50;
 /** An armour plate pickup on the map. */

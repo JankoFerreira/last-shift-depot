@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { WEAPONS, WeaponId } from './game/weapons';
 import type { ScoreRow } from './game/stats';
+import { TITLES } from './game/extras';
 
 interface Rival {
   id: string;
@@ -368,6 +369,7 @@ export function Scoreboard({ rows, me, battle }: { rows: ScoreRow[]; me: string;
           <tr key={r.id} className={r.id === me ? 'me' : ''} data-testid={`score-${r.name}`} data-k={r.k} data-d={r.d} data-s={r.s} data-h={r.h}>
             <td>
               {i === 0 && (battle ? r.k : r.rk) > 0 ? '👑 ' : ''}
+              {r.title && TITLES[r.title] && <span className={`title-chip ${TITLES[r.title].gold ? 'gold' : ''}`}>{TITLES[r.title].name}</span>}
               {r.name}
             </td>
             {battle ? (

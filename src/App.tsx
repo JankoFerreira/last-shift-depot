@@ -5,6 +5,7 @@ import { PRIMARIES, STORE_GUNS, WEAPONS, WeaponId } from './game/weapons';
 import { ARENAS } from './game/arenas';
 import { Quality } from './game/settings';
 import { FIELD_INFO } from './game/battle/fields';
+import { BATTLE_ENTRY, TITLES, prizesFor } from './game/extras';
 import { AccountMenu, LoginScreen, useAuth } from './auth';
 import { StoreScreen } from './StoreScreen';
 import { Scoreboard, StatsScreen } from './StatsScreen';
@@ -178,7 +179,7 @@ function BattlePanel({ hud }: { hud: HudState }) {
           <span>LIVES</span>
         </div>
         <div className="o-hostiles">
-          POT <b className="gold">{b.pot}</b>{b.bonus > 0 && <> · BONUS <b className="gold" data-testid="bonus">+{b.bonus}</b></>} · KILLS <b>{b.kills}</b> · {Math.floor(b.time / 60)}:{String(b.time % 60).padStart(2, '0')} · MAP {b.mapNo}/{b.maps}
+          {b.practice ? <>PRACTICE</> : <>1ST PRIZE <b className="gold">{b.pot.toLocaleString('en-ZA')}</b></>}{b.bonus > 0 && <> · BONUS <b className="gold" data-testid="bonus">+{b.bonus}</b></>} · KILLS <b>{b.kills}</b> · {Math.floor(b.time / 60)}:{String(b.time % 60).padStart(2, '0')} · MAP {b.mapNo}/{b.maps}
         </div>
       </div>
       <div className="feed" data-testid="feed">
@@ -251,7 +252,6 @@ export default function App() {
   const [showStore, setShowStore] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const auth = useAuth();
-  const [stakeIn, setStakeIn] = useState('0');
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -311,10 +311,12 @@ export default function App() {
     if (auth.status === 'signed-in') setShowLogin(false);
   }, [auth.status, auth.user?.id]);
 
-  const myRow = hud?.roomPlayers.find((p) => p.you);
-  // the server doubles the stakes: winner takes twice what went in
-  const staked = hud?.roomPlayers.filter((p) => p.stake > 0).length ?? 0;
-  const pot = (hud?.roomPlayers.reduce((a, p) => a + p.stake, 0) ?? 0) * (staked >= 2 ? 2 : 1);
+  // battle entry: every map has a price; prizes by finishing place, never more than everyone paid in
+  const entry = hud?.roomPractice ? 0 : (hud?.roomEntry ?? 0);
+  const entrants = hud?.roomPlayers.length ?? 0;
+  const prizes = entry > 0 ? prizesFor(entrants, entry) : [];
+  const broke = entry > 0 ? (hud?.roomPlayers.filter((p) => !p.account || p.coins < entry) ?? []) : [];
+  const fmt = (n: number) => n.toLocaleString('en-ZA');
   const battleRoom = inRoom && hud?.roomMode === 'battle';
 
   const joinRoom = async (m: 'create' | 'join') => {
@@ -569,7 +571,7 @@ export default function App() {
             {mode === 'coop' && !inRoom && !hud?.account && (
               <div className="lobby">
                 <div className="section-label">CO-OP NEEDS A PROFILE</div>
-                <p className="tag">Create a free profile to play with friends. You start with 100 coins for battle stakes, traps, skins and better guns.</p>
+                <p className="tag">Create a free profile to play with friends. You start with 1,000 coins for battle entries, traps, skins and better guns.</p>
                 <button className="primary" data-testid="open-login" onClick={() => setShowLogin(true)}>
                   {auth.status === 'signed-in' ? 'CONNECTING…' : 'SIGN IN / CREATE PROFILE'}
                 </button>
@@ -651,7 +653,9 @@ export default function App() {
                       {FIELD_INFO.map((f) => (
                         <button key={f.id} className={`fcard ${hud.roomField === f.id ? 'sel' : ''}`} data-testid={`field-${f.id}`} disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', f.id)}>
                           <b>{f.name}</b>
-                          <small>{f.size}</small>
+                          <small>
+                            {f.size} · <span className="gold">◉ {fmt(BATTLE_ENTRY[f.id] ?? 0)}</span>
+                          </small>
                           <span>{f.blurb}</span>
                         </button>
                       ))}
@@ -667,54 +671,48 @@ export default function App() {
                       })}
                     </div>
                     <div className="hint">You start on the map you pick. Every 7 minutes the map breaks apart and everyone drops into the next one, keeping their guns, health and lives.</div>
-                    <div className="section-label">STAKES · WINNER TAKES THE POT · DOUBLED WHEN 2+ PLAYERS STAKE</div>
+                    <div className="section-label">ENTRY · PAID ONCE, THE MAP BREAKS ARE FREE</div>
+                    <div className="seg practice">
+                      <button className={!hud.roomPractice ? 'sel' : ''} data-testid="practice-off" disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', hud.roomField, hud.roomVariant, false)}>
+                        PLAY FOR COINS
+                      </button>
+                      <button className={hud.roomPractice ? 'sel' : ''} data-testid="practice-on" disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', hud.roomField, hud.roomVariant, true)}>
+                        PRACTICE · FREE, NO PRIZES
+                      </button>
+                    </div>
+                    {entry > 0 ? (
+                      <div className="prizes" data-testid="prizes" data-entry={entry} data-first={prizes[0]}>
+                        <div className="entry">
+                          ENTRY <b>◉ {fmt(entry)}</b> each
+                        </div>
+                        <div className="places">
+                          {prizes.map((p, i) => (
+                            <div key={i} className={`pl p${i + 1}`}>
+                              <span>{i === 0 ? '1ST' : i === 1 ? '2ND' : i === 2 ? '3RD' : `${i + 1}TH`}</span>
+                              <b>{p > 0 ? fmt(p) : '–'}</b>
+                              <em className={p - entry > 0 ? 'up' : p - entry < 0 ? 'down' : ''}>{p - entry > 0 ? `+${fmt(p - entry)}` : p - entry < 0 ? fmt(p - entry) : 'money back'}</em>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="hint">Practice battle: nobody pays, nobody wins coins, and there are no bonuses.</div>
+                    )}
                     <div className="stakes" data-testid="stakes">
                       {hud.roomPlayers.map((p) => (
-                        <div key={p.id} className={`stk ${p.you ? 'you' : ''}`}>
+                        <div key={p.id} className={`stk ${p.you ? 'you' : ''} ${entry > 0 && (!p.account || p.coins < entry) ? 'broke' : ''}`}>
                           <span>
                             {p.host && <i className="crown">★</i>}
+                            {p.title && TITLES[p.title] && <span className={`title-chip ${TITLES[p.title].gold ? 'gold' : ''}`}>{TITLES[p.title].name}</span>}
                             {p.name}
                           </span>
-                          <small>{p.coins} coins</small>
-                          <b>{p.stake}</b>
+                          <small>{fmt(p.coins)} coins</small>
+                          <b>{entry > 0 ? (p.account && p.coins >= entry ? 'IN' : 'CAN’T AFFORD') : 'FREE'}</b>
                         </div>
                       ))}
                     </div>
-                    {myRow && (
-                      <div className="lobby-row">
-                        <span className="dim">Your stake</span>
-                        <input
-                          className="code stake"
-                          data-testid="stake"
-                          value={stakeIn}
-                          onChange={(e) => setStakeIn(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                          onBlur={() => g().setStake(Number(stakeIn) || 0)}
-                          onKeyDown={(e) => e.key === 'Enter' && g().setStake(Number(stakeIn) || 0)}
-                        />
-                        {[0, 10, 25, 50].map((n) => (
-                          <button
-                            key={n}
-                            onClick={() => {
-                              setStakeIn(String(n));
-                              g().setStake(n);
-                            }}
-                          >
-                            {n}
-                          </button>
-                        ))}
-                        <button
-                          data-testid="stake-all"
-                          onClick={() => {
-                            setStakeIn(String(myRow.coins));
-                            g().setStake(myRow.coins);
-                          }}
-                        >
-                          ALL IN
-                        </button>
-                      </div>
-                    )}
                     <div className="pot" data-testid="pot">
-                      POT <b>{pot}</b> coins · 3 lives each · respawn with a pistol and 7 rounds
+                      3 lives each · respawn with a pistol and 7 rounds · bonuses up to {entry > 0 ? Math.min(100, Math.round(entry * 0.2)) : 0} coins
                     </div>
                   </>
                 )}
@@ -747,11 +745,15 @@ export default function App() {
               </button>
             )}
             {inRoom && hud?.isHost && (
-              <button className="primary" data-testid="host-start" disabled={battleRoom && hud.team.length < 2} onClick={() => g().hostStart()}>
+              <button className="primary" data-testid="host-start" disabled={battleRoom && (hud.team.length < 2 || broke.length > 0)} onClick={() => g().hostStart()}>
                 {battleRoom
                   ? hud.team.length < 2
                     ? 'BATTLE NEEDS 2+ PLAYERS'
-                    : `START BATTLE · ${hud.team.length} PLAYERS · POT ${pot}`
+                    : broke.length
+                      ? `${broke.map((p) => p.name).join(', ')} CAN’T AFFORD THE ENTRY · TRY PRACTICE OR A CHEAPER MAP`
+                      : entry > 0
+                        ? `START BATTLE · ENTRY ${fmt(entry)} · 1ST WINS ${fmt(prizes[0])}`
+                        : `START PRACTICE BATTLE · ${hud.team.length} PLAYERS`
                   : `START MISSION · ${hud.team.length} PLAYER${hud.team.length > 1 ? 'S' : ''}`}
               </button>
             )}
@@ -907,8 +909,8 @@ export default function App() {
                 <b>{hud.battle.kills}</b>
               </div>
               <div>
-                <span>Pot</span>
-                <b>{hud.battle.pot}</b>
+                <span>{hud.battle.practice ? 'Practice' : 'Prize'}</span>
+                <b data-testid="end-prize">{hud.battle.practice ? '–' : (hud.battle.myPrize ?? 0).toLocaleString('en-ZA')}</b>
               </div>
               <div>
                 <span>Bonus</span>
@@ -919,7 +921,12 @@ export default function App() {
                 <b data-testid="end-coins">{hud.account?.coins ?? '–'}</b>
               </div>
             </div>
-            {(hud.battle.youWon ? hud.battle.pot : 0) + hud.battle.bonus > 0 && <div className="newbest">+{(hud.battle.youWon ? hud.battle.pot : 0) + hud.battle.bonus} COINS</div>}
+            {(hud.battle.myPrize ?? 0) + hud.battle.bonus > 0 && <div className="newbest">+{((hud.battle.myPrize ?? 0) + hud.battle.bonus).toLocaleString('en-ZA')} COINS</div>}
+            {!hud.battle.practice && hud.battle.entry > 0 && hud.battle.myPrize !== null && (
+              <div className="sub-stats" data-testid="end-net">
+                Entry {hud.battle.entry.toLocaleString('en-ZA')} → {(hud.battle.myPrize - hud.battle.entry >= 0 ? '+' : '') + (hud.battle.myPrize - hud.battle.entry).toLocaleString('en-ZA')} coins
+              </div>
+            )}
             <div className="sub-stats">
               {hud.hits} hits from {hud.shots} shots · {Math.floor(hud.battle.time / 60)}:{String(hud.battle.time % 60).padStart(2, '0')}
             </div>

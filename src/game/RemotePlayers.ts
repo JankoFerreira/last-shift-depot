@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildOperatorModel, OperatorParts } from './OperatorModel';
 import { patternTexture, paintWeapon, shade, type SkinColors } from './skins';
+import { TITLES } from './extras';
 
 // ---------------------------------------------------------------- battle camouflage
 /** Suits blend into each battle map: the default suit wears the map's camo, bought skins are toned towards it. */
@@ -48,6 +49,7 @@ export interface PState {
   dr?: [number, number, number]; // attack drone
   em?: string; // dancing
   hd?: 'h' | 't'; // hiding: in a foxhole or up a tree
+  ti?: string; // prestige title id
   av?: string; // vest: k kevlar, p plate carrier, j juggernaut
   ar?: number; // armour left, 0..1
   hm?: string; // helmet still on: b ballistic, t titan
@@ -128,6 +130,7 @@ export class RemotePlayer {
   }
   /** hiding in a foxhole or up a tree (from their state) */
   hiding: '' | 'h' | 't' = '';
+  title = '';
 
   /** armour left 0..1 (shooters get a blue hitmarker while it's up) */
   armorFrac = 0;
@@ -290,10 +293,11 @@ export class RemotePlayer {
       this.emote = s.em ?? '';
       this.emoteT = 0;
     }
-    if (s.n && s.n !== this.name) {
-      this.name = s.n;
+    if ((s.n && s.n !== this.name) || (s.ti ?? '') !== this.title) {
+      if (s.n) this.name = s.n;
+      this.title = s.ti ?? '';
       this.group.remove(this.tag);
-      this.tag = makeTag(s.n, this.color);
+      this.tag = makeTag(this.name, this.color, TITLES[this.title]?.name, TITLES[this.title]?.gold);
       this.tag.position.y = 2.25;
       this.group.add(this.tag);
     }
@@ -399,20 +403,35 @@ export class RemotePlayer {
   }
 }
 
-function makeTag(name: string, color: number) {
+function makeTag(name: string, color: number, title?: string, gold?: boolean) {
   const c = document.createElement('canvas');
   c.width = 256;
-  c.height = 64;
+  c.height = title ? 96 : 64;
   const ctx = c.getContext('2d')!;
-  ctx.font = 'bold 30px Bahnschrift, Arial Narrow, sans-serif';
   ctx.textAlign = 'center';
+  const top = title ? 32 : 0;
+  if (title) {
+    // prestige title over the name
+    ctx.font = 'bold 22px Bahnschrift, Arial Narrow, sans-serif';
+    const tw = Math.min(250, ctx.measureText(title.toUpperCase()).width + 18);
+    ctx.fillStyle = gold ? 'rgba(80,56,0,0.8)' : 'rgba(0,0,0,0.55)';
+    ctx.fillRect(128 - tw / 2, 6, tw, 28);
+    ctx.fillStyle = gold ? '#ffd24a' : '#d8dde4';
+    if (gold) {
+      ctx.shadowColor = '#ffb21a';
+      ctx.shadowBlur = 10;
+    }
+    ctx.fillText(title.toUpperCase(), 128, 28);
+    ctx.shadowBlur = 0;
+  }
+  ctx.font = 'bold 30px Bahnschrift, Arial Narrow, sans-serif';
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
   const w = Math.min(250, ctx.measureText(name).width + 24);
-  ctx.fillRect(128 - w / 2, 10, w, 42);
+  ctx.fillRect(128 - w / 2, 10 + top, w, 42);
   ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
-  ctx.fillText(name, 128, 42);
+  ctx.fillText(name, 128, 42 + top);
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
-  s.scale.set(1.2, 0.3, 1);
+  s.scale.set(1.2, title ? 0.45 : 0.3, 1);
   s.renderOrder = 20;
   return s;
 }

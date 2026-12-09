@@ -27,7 +27,7 @@ import { field as getField } from './battle/fields';
 import { Rockets, ROCKET_SPEC } from './Rockets';
 import { attTier, ATT_GUNS } from './attachments';
 import { COS_BY_ID, MASTERY_CAMOS, MASTERY_GUNS, MASTERY_LEVELS } from './extras';
-import { STORE_BY_ID, UPGRADES, UpgradeId } from './store';
+import { PREMIUM_SWAP_PRICE, STORE_BY_ID, UPGRADES, UpgradeId } from './store';
 import { StatBatch, type ScoreRow } from './stats';
 import { ARMOR_REFILL_PRICE, BARE_ARMOR, HELMETS, VESTS, armorHit, type ArmorState, type HelmetId, type VestId } from './armor';
 
@@ -122,7 +122,10 @@ export interface HudState {
   roomMode: 'mission' | 'battle';
   roomField: string;
   roomVariant: string;
-  roomPlayers: { id: string; name: string; coins: number; stake: number; host: boolean; you: boolean }[];
+  /** practice battle (no entry, no prizes) and the entry price */
+  roomPractice: boolean;
+  roomEntry: number;
+  roomPlayers: { id: string; name: string; title: string; coins: number; account: boolean; host: boolean; you: boolean }[];
   reserve: number;
   slotKeys: string[];
   coinMsg: string;
@@ -528,7 +531,7 @@ export class Game {
     if (from === 'server') {
       // a player joined a mission already in progress: bring them in
       if (d.t === 'peer' && this.isHost && this.state !== 'menu' && !this.battle && typeof d.id === 'string') this.net!.to(d.id, { t: 'start', diff: this.diff.id, arena: this.arena });
-      if (d.t === 'room' && this.battle && (d.pot as number) > 0) this.battle.pot = d.pot as number;
+      if (d.t === 'room' && this.battle && (d.prizes as number[])?.length) this.battle.pot = (d.prizes as number[])[0];
       if (d.t === 'aborted' && this.battle) {
         this.toLobby();
         this.coinNote(String(d.reason));
@@ -565,8 +568,16 @@ export class Game {
         this.flushStats();
         setTimeout(() => this.net?.serverMsg({ t: 'scores' }), 900);
         const bonus = ((d.bonus as Record<string, number>) || {})[this.localId] || 0;
-        if (this.battle) this.battle.bonusPaid = bonus;
-        this.coinNote(d.id === this.localId ? `+${(d.pot as number) + bonus} COINS · YOU WON THE POT${bonus ? ` (+${bonus} bonus)` : ''}` : `${d.name} won ${d.pot} coins${bonus ? ` · +${bonus} bonus for you` : ''}`);
+        const mine = ((d.placings as { id: string; place: number; prize: number; paid: number }[]) || []).find((p) => p.id === this.localId);
+        if (this.battle) {
+          this.battle.bonusPaid = bonus;
+          this.battle.myPrize = mine?.prize ?? 0;
+          if (mine) this.battle.place = mine.place;
+        }
+        const ord = (n: number) => `${n}${n === 1 ? 'ST' : n === 2 ? 'ND' : n === 3 ? 'RD' : 'TH'}`;
+        const fmt = (n: number) => n.toLocaleString('en-ZA');
+        if (mine && mine.paid > 0) this.coinNote(`${ord(mine.place)} PLACE · ${mine.prize > 0 ? `+${fmt(mine.prize)} COINS` : 'NO PRIZE'}${mine.prize - mine.paid > 0 ? ` (${fmt(mine.prize - mine.paid)} profit)` : ''}${bonus ? ` · +${bonus} bonus` : ''}`);
+        else this.coinNote(`${d.name} wins${(d.prize as number) > 0 ? ` ${fmt(d.prize as number)} coins` : ''}${bonus ? ` · +${bonus} bonus for you` : ''}`);
       }
       return;
     }
@@ -706,7 +717,7 @@ export class Game {
     this.battle?.dispose();
     const f = getField(fieldId);
     this.loadDef(f.arena, 0);
-    this.battle = new Battle(this, f, this.net?.pot ?? 0);
+    this.battle = new Battle(this, f, this.net?.prizes[0] ?? 0);
     this.vm.setBattleLoadout();
     this.score = this.shots = this.hits = this.kills = this.headshots = 0;
     this.grenades = 0;
@@ -1572,7 +1583,7 @@ export class Game {
     const rocket = vm.def.mode === 'rocket';
     const primary = vm.slots.find((s) => !['pistol', 'viper', 'needle', 'magnum', 'knife', 'spear'].includes(s));
     const coins = this.net?.account?.coins ?? 0;
-    const priceOf = (id: UpgradeId) => (id === 'swap' && STORE_GUNS.includes(fav) ? 5 : id === 'armor' ? ARMOR_REFILL_PRICE : UPGRADES[id].price);
+    const priceOf = (id: UpgradeId) => (id === 'swap' && STORE_GUNS.includes(fav) ? PREMIUM_SWAP_PRICE : id === 'armor' ? ARMOR_REFILL_PRICE : UPGRADES[id].price);
     const opt = (id: UpgradeId, key: string, label: string, why: string) => ({ id, key, label, price: priceOf(id), why: why || (coins < priceOf(id) ? 'Not enough coins' : '') });
     return [
       opt('swap', '1', `Swap to ${WEAPONS[fav].name}`, !primary ? 'Pick up a gun first' : primary === fav ? 'Already your favourite' : ''),
@@ -2026,6 +2037,7 @@ export class Game {
       dr: this.battle?.calls.dronePos(),
       em: this.battle?.emote ? this.battle.emote.kind : undefined,
       hd: this.battle?.hiding.code,
+      ti: this.profile?.equipped.title || undefined,
       av: this.vest?.code,
       ar: this.armorS.armor > 0 ? +(this.armorS.armor / this.armorMax).toFixed(2) : undefined,
       hm: this.armorS.helm > 0 ? this.helmet?.code : undefined,
@@ -2502,7 +2514,9 @@ export class Game {
       roomMode: net?.mode ?? 'mission',
       roomField: net?.field ?? 'ember',
       roomVariant: net?.variant ?? 'day',
-      roomPlayers: net?.inRoom ? net.players.map((p) => ({ id: p.id, name: p.name, coins: p.coins ?? 0, stake: p.stake ?? 0, host: p.id === net.hostId, you: p.id === net.id })) : [],
+      roomPractice: net?.practice ?? false,
+      roomEntry: net?.entry ?? 0,
+      roomPlayers: net?.inRoom ? net.players.map((p) => ({ id: p.id, name: p.name, title: p.looks?.title ?? '', coins: p.coins ?? 0, account: !!p.account, host: p.id === net.hostId, you: p.id === net.id })) : [],
       reserve: this.vm.infinite || !this.vm.isGun ? -1 : this.vm.reserve[this.vm.id],
       slotKeys: this.vm.slots.map((_, i) => String(i + 1)),
       coinMsg: this.coinMsg,
@@ -2527,12 +2541,9 @@ export class Game {
   get profile() {
     return this.net?.profile ?? null;
   }
-  setRoomMode(mode: 'mission' | 'battle', fieldId?: string, variant?: string) {
+  setRoomMode(mode: 'mission' | 'battle', fieldId?: string, variant?: string, practice?: boolean) {
     if (!this.net?.inRoom || !this.isHost) return;
-    this.net.setMode(mode, fieldId ?? this.net.field, variant ?? this.net.variant);
-  }
-  setStake(n: number) {
-    this.net?.stake(n);
+    this.net.setMode(mode, fieldId ?? this.net.field, variant ?? this.net.variant, practice ?? this.net.practice);
   }
 
   emit(force = false) {

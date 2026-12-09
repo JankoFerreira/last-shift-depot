@@ -1,6 +1,8 @@
 // Thin WebSocket client for co-op rooms. The server is a relay; game rules live in Game.ts.
 
 export interface Looks {
+  /** prestige title id */
+  title?: string;
   gs?: string;
   gc?: Record<string, number>;
   tracer?: string;
@@ -15,7 +17,8 @@ export interface Peer {
   id: string;
   name: string;
   coins?: number;
-  stake?: number;
+  /** signed in (can pay battle entries) */
+  account?: boolean;
   skin?: string;
   looks?: Looks | null;
 }
@@ -45,6 +48,12 @@ export class Net {
   mode: RoomMode = 'mission';
   field = 'ember';
   pot = 0;
+  /** practice battle: no entry, no prizes */
+  practice = false;
+  /** what this room's battle costs to enter */
+  entry = 0;
+  /** prizes by place for the running match */
+  prizes: number[] = [];
   roomStarted = false;
   /** Full profile from the server (store items, equipped skins, favourite gun). */
   profile: Profile | null = null;
@@ -146,6 +155,9 @@ export class Net {
             this.hostId = m.hostId as string;
             this.players = m.players as Peer[];
             this.pot = (m.pot as number) || 0;
+            this.practice = !!m.practice;
+            this.entry = (m.entry as number) || 0;
+            this.prizes = (m.prizes as number[]) || [];
             this.roomStarted = !!m.started;
             this.onRoster();
             this.onMessage('server', m);
@@ -279,11 +291,8 @@ export class Net {
     this.raw({ t: 'unbuy', item });
   }
 
-  setMode(mode: RoomMode, field: string, variant?: string) {
-    this.raw({ t: 'setmode', mode, field, variant });
-  }
-  stake(amount: number) {
-    this.raw({ t: 'stake', amount });
+  setMode(mode: RoomMode, field: string, variant?: string, practice?: boolean) {
+    this.raw({ t: 'setmode', mode, field, variant, practice });
   }
   declareWinner(id: string) {
     this.raw({ t: 'winner', id });

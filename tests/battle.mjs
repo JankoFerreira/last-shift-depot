@@ -40,7 +40,7 @@ try {
   // ---------------------------------------------------------------- accounts
   const A = await open();
   await signUp(A, NA);
-  check('A new profile starts with 100 coins', (await coins(A)) === 100);
+  check('A new profile starts with 1,000 coins', (await coins(A)) === 1000);
   check('The profile name is used in game', (await st(A, () => window.__lastShift.playerName)) === NA);
   const X = await open();
   const bad = await signIn(X, NA, 'wrong-password');
@@ -62,19 +62,22 @@ try {
   await until(B, (f) => window.__lastShift.net.mode === 'battle' && window.__lastShift.net.field === f, FIELD);
   check('The joining player sees battle mode and the chosen field', true);
 
-  await A.fill('[data-testid=stake]', '40');
-  await A.press('[data-testid=stake]', 'Enter');
-  await B.click('[data-testid=stake-all]');
-  await until(A, () => /POT 280/.test(document.querySelector('[data-testid=pot]')?.textContent || ''));
-  check('Stakes add up to a doubled pot in the lobby', true, '(A 40 + B 100) × 2');
+  await until(A, () => document.querySelector('[data-testid=prizes]')?.getAttribute('data-entry') === '250');
+  const first = await A.locator('[data-testid=prizes]').getAttribute('data-first');
+  check('The map has an entry price, and 1st place wins double', first === '500', `entry 250 · 1st ${first}`);
+  await A.click('[data-testid=practice-on]');
+  await until(B, () => window.__lastShift.net.practice === true && !document.querySelector('[data-testid=prizes]'));
+  check('The host can switch to a free practice battle', /PRACTICE/.test(await A.locator('[data-testid=host-start]').innerText()));
+  await A.click('[data-testid=practice-off]');
+  await until(B, () => window.__lastShift.net.practice === false && !!document.querySelector('[data-testid=prizes]'));
   await A.screenshot({ path: `${SHOTS}/battle-01-lobby.png` });
 
   // ---------------------------------------------------------------- start
   await A.click('[data-testid=host-start]');
   await until(B, () => window.__lastShift.state === 'playing' && !!window.__lastShift.battle, null, 90000);
-  await until(A, () => window.__lastShift.net.account.coins === 60);
-  await until(B, () => window.__lastShift.net.account.coins === 0);
-  check('Starting the battle holds the stakes on the server', true, 'A 100→60, B 100→0');
+  await until(A, () => window.__lastShift.net.account.coins === 750);
+  await until(B, () => window.__lastShift.net.account.coins === 750);
+  check('Starting the battle charges everyone the entry', true, 'A and B 1,000 → 750');
   check('Both players start with only a pistol and 7 rounds', (await st(B, () => window.__lastShift.vm.slots.join(',') + ':' + window.__lastShift.vm.ammo.pistol + '/' + window.__lastShift.vm.reserve.pistol)) === 'pistol:7/0');
   // ---------------------------------------------------------------- build phase (stage 2)
   check('The match opens with the 30-second build phase', (await st(A, () => window.__lastShift.battle.phase)) === 'build' && (await A.locator('[data-testid=build]').count()) === 1);
@@ -84,15 +87,14 @@ try {
   await st(A, () => window.__lastShift.battle.placeItem('mine', -10, 26, 0));
   await st(A, () => window.__lastShift.battle.placeItem('wall', -14, 18, 1));
   await until(A, () => window.__lastShift.battle.placeables.list.length === 2);
-  await until(A, () => window.__lastShift.net.account.coins === 37);
-  check('Buying a landmine and a barricade takes the coins on the server', true, '60 − 15 − 8 = 37');
+  await until(A, () => window.__lastShift.net.account.coins === 727);
+  check('Buying a landmine and a barricade takes the coins on the server', true, '750 − 15 − 8 = 727');
   await st(A, () => window.__lastShift.battle.placeItem('bear', -6, 30, 0));
   await until(A, () => window.__lastShift.battle.placeables.list.length === 3);
   await A.keyboard.press('KeyZ');
-  await until(A, () => window.__lastShift.battle.placeables.list.length === 2 && window.__lastShift.net.account.coins === 37);
+  await until(A, () => window.__lastShift.battle.placeables.list.length === 2 && window.__lastShift.net.account.coins === 727);
   check('Z undoes the last placement and refunds it', true);
-  const poorB = await st(B, () => window.__lastShift.battle.placeItem('mine', 10, 20, 0).then(() => window.__lastShift.battle.shopMsg));
-  check('You can’t buy what you can’t afford (B staked everything)', /coins/i.test(poorB), poorB);
+  check('Other players’ coins aren’t touched by your shopping', (await coins(B)) === 750);
   check('Nobody sees what others place during the build phase', (await st(B, () => window.__lastShift.battle.placeables.list.length)) === 0);
   check('Other players are invisible while building', (await st(B, () => [...window.__lastShift.remotes.values()].every((r) => r.hidden))) === true);
   await A.screenshot({ path: `${SHOTS}/battle-02-build.png` });
@@ -387,10 +389,10 @@ try {
   await until(B, () => window.__lastShift.battle.eliminated);
   await until(A, () => window.__lastShift.battle.phase === 'over');
   check('Losing the last life eliminates you and ends a 2-player match', true);
-  await until(A, (n) => window.__lastShift.net.account.coins === n, 317 + bonusA, 15000);
-  check('The winner gets the doubled pot plus their bonus', true, `A 37 left after the shop + 280 pot + ${bonusA} bonus = ${317 + bonusA}`);
-  await until(B, (n) => window.__lastShift.net.account.coins === n, bonusB, 15000);
-  check('The loser loses their stake but keeps their bonus', true, `B: ${bonusB}`);
+  await until(A, (n) => window.__lastShift.net.account.coins === n, 1227 + bonusA, 15000);
+  check('1st place wins double the entry, plus their bonus', true, `A 727 left after the shop + 500 prize + ${bonusA} bonus = ${1227 + bonusA}`);
+  await until(B, (n) => window.__lastShift.net.account.coins === n, 750 + bonusB, 15000);
+  check('2nd of 2 loses the entry but keeps their bonus', true, `B: 750 + ${bonusB}`);
   await until(A, () => window.__lastShift.state === 'victory', null, 90000);
   await until(B, () => window.__lastShift.state === 'gameover', null, 90000);
   await sleep(500);
@@ -407,7 +409,7 @@ try {
   // coins persist: sign in again from a fresh browser
   const C = await open();
   check('Signing in again from a fresh browser works', (await signIn(C, NA)) === '');
-  check('Coins are saved on the server', (await coins(C)) === 317 + bonusA, `coins ${await coins(C)}`);
+  check('Coins are saved on the server', (await coins(C)) === 1227 + bonusA, `coins ${await coins(C)}`);
   await C.context().close();
 } catch (e) {
   check('Battle test completed without exceptions', false, String(e).slice(0, 500));

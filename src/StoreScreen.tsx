@@ -5,7 +5,7 @@ import { swatchUrl } from './game/skins';
 import { COSMETICS, CRATE_PRICE, MASTERY_CAMOS, MASTERY_GUNS, MASTERY_LEVELS, masteryLevel, type CosSlot } from './game/extras';
 import { ATT_GUNS, ATT_GUN_NAMES, ATT_KINDS, ATT_TIERS, attId, type AttKind } from './game/attachments';
 
-type Tab = 'skin' | 'gunskin' | 'pistol' | 'gun' | 'armor' | 'att' | 'fav' | 'garage' | 'looks' | 'crates' | 'mastery';
+type Tab = 'skin' | 'gunskin' | 'pistol' | 'gun' | 'armor' | 'title' | 'att' | 'fav' | 'garage' | 'looks' | 'crates' | 'mastery';
 const KIND_LABEL: Record<AttKind, string> = { scope: 'SCOPE', grip: 'GRIP', silencer: 'SILENCER', mag: 'MAGAZINE' };
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -78,7 +78,7 @@ function BuyCard({ it, p, busy, act, on, preview }: { it: StoreItem; p: Profile 
       <b>{it.name}</b>
       <span>{it.blurb}</span>
       {owned ? (
-        it.kind === 'cosmetic' || it.kind === 'armor' || it.kind === 'helmet' ? (
+        it.kind === 'cosmetic' || it.kind === 'armor' || it.kind === 'helmet' || it.kind === 'title' ? (
           on ? <em>EQUIPPED</em> : <button data-testid={`equip-${it.id}`} disabled={!!busy} onClick={() => act(it.id, '/equip', { slot: it.slot ?? it.kind, item: it.id })}>EQUIP</button>
         ) : (
           <em>OWNED</em>
@@ -152,6 +152,7 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
               ['gunskin', 'GUN SKINS'],
               ['gun', 'PREMIUM GUNS'],
               ['armor', 'ARMOUR'],
+              ['title', 'TITLES'],
               ['pistol', 'PISTOLS'],
               ['att', 'GUN UPGRADES'],
               ['fav', 'FAVOURITE GUN'],
@@ -215,6 +216,19 @@ export function StoreScreen({ onClose, onChanged }: { onClose: () => void; onCha
                   </div>
                 );
               })}
+            </div>
+          </>
+        ) : tab === 'title' ? (
+          <>
+            <p className="tag">Prestige titles sit above your name on your name tag, on the scoreboard and in the lobby. Pure bragging rights.</p>
+            <div className="store-grid">
+              <button className={`sitem ${p && !p.equipped.title ? 'equipped' : ''}`} data-testid="unequip-title" disabled={!!busy || !p?.equipped.title} onClick={() => act('none', '/equip', { slot: 'title', item: '' })}>
+                <b>No title</b>
+                <span>Just your name.</span>
+              </button>
+              {STORE.filter((i) => i.kind === 'title').map((it) => (
+                <BuyCard key={it.id} it={it} p={p} busy={busy} act={act} on={p?.equipped.title === it.id} />
+              ))}
             </div>
           </>
         ) : tab === 'armor' ? (

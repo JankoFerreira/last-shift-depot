@@ -51,7 +51,7 @@ try {
   await signUp(A, NA);
   topUp(NA, 8000);
   await st(A, () => window.__lastShift.refreshAccount());
-  await until(A, () => window.__lastShift.net.account.coins === 8100);
+  await until(A, () => window.__lastShift.net.account.coins === 9000);
 
   // ---------------------------------------------------------------- the store
   await A.click('[data-testid=open-store]');
@@ -63,7 +63,7 @@ try {
   await until(A, () => window.__lastShift.profile?.equipped.armor === 'armor-plate');
   await A.click('[data-testid=buy-helm-ballistic]');
   await until(A, () => window.__lastShift.profile?.equipped.helmet === 'helm-ballistic');
-  check('Armour and helmets can be bought, and are worn straight away', (await coins(A)) === 8100 - 3000 - 1200 - 500, `coins ${await coins(A)}`);
+  check('Armour and helmets can be bought, and are worn straight away', (await coins(A)) === 9000 - 3000 - 1200 - 500, `coins ${await coins(A)}`);
   await A.click('[data-testid=equip-armor-jugg]');
   await until(A, () => window.__lastShift.profile?.equipped.armor === 'armor-jugg');
   await A.click('[data-testid=equip-armor-plate]');
@@ -122,8 +122,8 @@ try {
   await sleep(200);
   await A.keyboard.press('Digit6');
   await until(A, () => window.__lastShift.armorS.armor === 100 && window.__lastShift.armorS.plates, null, 10000);
-  await until(A, (n) => window.__lastShift.net.account.coins === n - 10, c0, 10000);
-  check('U then 6 refills armour, plates and helmet for 10 coins', true);
+  await until(A, (n) => window.__lastShift.net.account.coins === n - 75, c0, 10000);
+  check('U then 6 refills armour, plates and helmet for 75 coins', true);
   await st(A, () => { window.__lastShift.player.health = 100; });
 
   // railgun headshot (× 1.8) with a helmet: helmet + plates keep you alive

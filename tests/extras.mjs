@@ -48,7 +48,7 @@ try {
   await signUp(A, NA);
   topUp(NA, 6000);
   await st(A, () => window.__lastShift.refreshAccount());
-  await until(A, () => window.__lastShift.net.account.coins === 6100);
+  await until(A, () => window.__lastShift.net.account.coins === 7000);
 
   // ---------------------------------------------------------------- the store
   await A.click('[data-testid=open-store]');

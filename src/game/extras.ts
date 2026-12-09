@@ -98,3 +98,46 @@ export const CRATE_SKINS = [
   { id: 'skin-inferno', name: 'Inferno', blurb: 'Crate exclusive: glowing lava armour.', colors: { armor: 0x2a1410, visor: 0xff6a1a, pattern: 'camo' as const, palette: [0xc23a14, 0x5a1608, 0xff8a2a], animated: true } },
   { id: 'skin-glitch', name: 'Glitch', blurb: 'Crate exclusive: digital armour that flickers.', colors: { armor: 0x15151c, visor: 0x3affff, pattern: 'digital' as const, palette: [0xff3fd0, 0x3affff, 0x22222c], animated: true } },
 ];
+
+// ---------------------------------------------------------------- battle entry and prizes
+// Each battle map has an entry price (charged once, the map breaks are free). Prizes are paid
+// as multiples of the entry, by finishing place, and never add up to more than everyone paid in:
+// coins can't be farmed. (Dec 2026, replacing stakes and the doubled pot.)
+export const BATTLE_ENTRY: Record<string, number> = {
+  farm: 250,
+  town: 1000,
+  canyon: 1500,
+  frost: 2000,
+  ember: 3000,
+};
+/** Prize multiples of the entry, 1st place first, by how many players paid in. */
+export const PRIZE_SHARES: Record<number, number[]> = {
+  1: [1],
+  2: [2, 0],
+  3: [2, 1, 0],
+  4: [2.2, 1.3, 0.5, 0],
+};
+export function prizesFor(players: number, entry: number) {
+  const shares = PRIZE_SHARES[Math.max(1, Math.min(4, players))];
+  return shares.map((s) => Math.round(s * entry));
+}
+/** Battle bonuses (headshots, animals, treasure) are capped at this share of the entry (and 100). Practice pays none. */
+export const BONUS_SHARE = 0.2;
+export const bonusCap = (entry: number) => Math.min(100, Math.round(entry * BONUS_SHARE));
+
+/** Coins everyone starts with (and what the season reset puts everyone back to). */
+export const FRESH_COINS = 1000;
+/** Each time you use the same call-in in one match it costs this much more. */
+export const CALL_ESCALATION = 1.5;
+export const callPrice = (base: number, used: number) => Math.round(base * CALL_ESCALATION ** used);
+
+// ---------------------------------------------------------------- prestige titles
+/** Shown before your name on name tags, the scoreboard and the lobby. A coin sink for big balances. */
+export const TITLES: Record<string, { name: string; price: number; gold?: boolean }> = {
+  'title-rookie': { name: 'Rookie Slayer', price: 2500 },
+  'title-sharp': { name: 'Sharpshooter', price: 5000 },
+  'title-ghost': { name: 'Ghost', price: 8000 },
+  'title-railgod': { name: 'Rail God', price: 12000 },
+  'title-untouchable': { name: 'Untouchable', price: 20000 },
+  'title-legend': { name: 'Legend', price: 40000, gold: true },
+};

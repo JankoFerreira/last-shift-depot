@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { createApp } from '../server-dist/app.mjs';
+import { ARMOR_REFILL_PRICE, BATTLE_ENTRY, PREMIUM_SWAP_PRICE, UPGRADES, bonusCap, callPrice, createApp, prizesFor } from '../server-dist/app.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = process.env.DIST_DIR || path.join(__dirname, '..', 'dist');
@@ -23,7 +23,7 @@ const SHOP_PRICES = { mine: 15, wire: 10, bear: 12, spikes: 12, wall: 8, shelter
 const MAX_PLACED = 10;
 const BUILD_WINDOW = 45000; // 30 s build phase plus loading time
 // in-match gun upgrades (same as UPGRADES in src/game/store.ts)
-/** Battle bonuses: coins on top of the pot, paid at the end of the match. */
+/** Battle bonuses: coins on top of the prizes, paid at the end of the match (capped by the entry). */
 const BONUS = {
   headshot: { coins: 3, cap: 10 }, // a kill finished with a headshot
   oneshot: { coins: 4, cap: 8 }, // a kill in a single hit
@@ -31,16 +31,14 @@ const BONUS = {
   animal: { coins: 2, cap: 12 }, // +1 for a lion or a bear
   treasure: { coins: 15, cap: 2 },
 };
-const BONUS_CAP = 100;
-const POT_MULTIPLIER = 2;
 const TREASURES = 3;
 const CALL_PRICES = { uav: 40, airdrop: 100, mortar: 120, drone: 200 };
 const BOUNTY_AMOUNTS = [25, 50, 100];
 const MAX_CALLS = 30;
 const MAX_MASTERY_KILLS = 80;
 const PREMIUM = ['warden', 'phantom', 'reaper', 'hydra', 'tempest', 'arc'];
-const PREMIUM_SWAP = 5;
-const UPGRADE_PRICES = { swap: 1, scope: 2, silencer: 2, grip: 2, mag: 2, armor: 10 };
+const PREMIUM_SWAP = PREMIUM_SWAP_PRICE;
+const UPGRADE_PRICES = { ...Object.fromEntries(Object.entries(UPGRADES).map(([k, v]) => [k, v.price])), armor: ARMOR_REFILL_PRICE };
 const MAX_UPGRADES = 40;
 
 // ---------------------------------------------------------------- profiles and coins (SQLite)
@@ -64,7 +62,7 @@ function scoresOf(room) {
   const out = [];
   for (const p of room.players.values()) {
     if (!p.account) continue;
-    out.push({ id: p.id, name: nameOf(p.account), ...scoreOf(room, p.account) });
+    out.push({ id: p.id, name: nameOf(p.account), title: game.profile(p.account)?.equipped.title || '', ...scoreOf(room, p.account) });
   }
   return room.mode === 'battle' ? out.sort((a, b) => b.k - a.k || a.d - b.d) : out.sort((a, b) => b.rk - a.rk);
 }
@@ -134,28 +132,32 @@ function send(ws, msg) {
 }
 
 function roster(room) {
-  return [...room.players.values()].map((p) => ({ id: p.id, name: p.name, coins: coinsOf(p.account), stake: p.stake || 0, skin: p.skin || '', looks: p.looks || null }));
+  return [...room.players.values()].map((p) => ({ id: p.id, name: p.name, coins: coinsOf(p.account), account: !!p.account, skin: p.skin || '', looks: p.looks || null }));
 }
 
 function roomInfo(room) {
-  return { t: 'room', mode: room.mode, field: room.field, variant: room.variant || 'day', hostId: room.hostId, players: roster(room), pot: room.match?.active ? room.match.pot : 0, started: room.started, bounties: room.match?.active ? Object.fromEntries([...room.match.bounties].map(([k, v]) => [k, v.total])) : {} };
+  return { t: 'room', mode: room.mode, field: room.field, variant: room.variant || 'day', hostId: room.hostId, players: roster(room), practice: !!room.practice, entry: entryOf(room), pot: room.match?.active ? room.match.pot : 0, prizes: room.match?.active ? room.match.prizes : [], started: room.started, bounties: room.match?.active ? Object.fromEntries([...room.match.bounties].map(([k, v]) => [k, v.total])) : {} };
 }
 
 /** What other players see of you: gun skin, mastery camos, cosmetics, vehicles. */
 function looksOf(p) {
   const e = p.equipped;
-  return { gs: e.gunskin, gc: e.gcamo, tracer: e.tracer, icon: e.icon, killfx: e.killfx, death: e.death, dance: e.dance, veh: p.owned.filter((i) => i.startsWith('veh-')).map((i) => i.slice(4)), vars: p.owned.filter((i) => i.startsWith('var-')).map((i) => i.slice(4)) };
+  return { title: e.title || '', gs: e.gunskin, gc: e.gcamo, tracer: e.tracer, icon: e.icon, killfx: e.killfx, death: e.death, dance: e.dance, veh: p.owned.filter((i) => i.startsWith('veh-')).map((i) => i.slice(4)), vars: p.owned.filter((i) => i.startsWith('var-')).map((i) => i.slice(4)) };
 }
 
 function pushAccount(client) {
   if (client.account) send(client.ws, accountMsg(client.account));
 }
 
-/** Give every stake back (match cancelled). */
+/** What this room's battle costs to enter. */
+function entryOf(room) {
+  return room.mode === 'battle' && !room.practice ? BATTLE_ENTRY[room.field] ?? 0 : 0;
+}
+/** Give every entry back (match cancelled). */
 function refund(room) {
   const m = room.match;
   if (!m || !m.active) return;
-  for (const [key, amt] of m.stakes) addCoins(key, amt, 'refund');
+  for (const [key, amt] of m.entries) addCoins(key, amt, 'refund');
   for (const b of m.bounties?.values() ?? []) for (const [acc, amt] of b.from) addCoins(acc, amt, 'bounty refund');
   m.bounties?.clear();
   m.active = false;
@@ -172,7 +174,8 @@ function leave(client) {
   if (!room) return;
   room.players.delete(client.id);
   client.room = null;
-  client.stake = 0;
+  // leaving a battle you paid into counts as being knocked out
+  if (room.match?.active && client.account && room.match.entries.has(client.account) && !room.match.out.includes(client.account)) room.match.out.push(client.account);
   const wasHost = room.hostId === client.id;
   if (room.players.size === 0) {
     refund(room); // nobody left to win it
@@ -184,7 +187,7 @@ function leave(client) {
   if (wasHost && room.mode === 'battle' && room.match?.active) {
     refund(room);
     room.started = false;
-    broadcast(room, { t: 'aborted', reason: 'The host left, so the match was cancelled and stakes were refunded.' });
+    broadcast(room, { t: 'aborted', reason: 'The host left, so the match was cancelled and entry fees were refunded.' });
   }
   broadcast(room, { t: 'left', id: client.id, hostId: room.hostId, players: roster(room) });
   broadcast(room, roomInfo(room));
@@ -193,7 +196,7 @@ function leave(client) {
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_MSG });
 
 wss.on('connection', (ws, req) => {
-  const client = { id: String(nextId++), ws, name: 'Player', room: null, alive: true, msgs: 0, window: Date.now(), account: null, stake: 0, skin: '', upgrades: 0 };
+  const client = { id: String(nextId++), ws, name: 'Player', room: null, alive: true, msgs: 0, window: Date.now(), account: null, skin: '', upgrades: 0 };
   // signed in? the profile session cookie comes with the WebSocket upgrade
   const authed = game.userFromCookie(req.headers.cookie).then((p) => {
     if (!p) return send(ws, { t: 'account', name: '', coins: 0, wins: 0, anon: true });
@@ -274,13 +277,7 @@ wss.on('connection', (ws, req) => {
       if (typeof m.field === 'string') room.field = m.field.slice(0, 16);
       // night or storm: only if the host has unlocked it
       if (m.variant === 'day' || ((m.variant === 'night' || m.variant === 'storm') && client.looks?.vars?.includes(m.variant))) room.variant = m.variant;
-      broadcast(room, roomInfo(room));
-      return;
-    }
-    if (m.t === 'stake') {
-      if (room.started) return;
-      const coins = coinsOf(client.account);
-      client.stake = Math.max(0, Math.min(coins, Math.floor(Number(m.amount) || 0)));
+      if (m.practice !== undefined) room.practice = !!m.practice;
       broadcast(room, roomInfo(room));
       return;
     }
@@ -293,20 +290,12 @@ wss.on('connection', (ws, req) => {
         room.rewarded = new Set();
         for (const p of room.players.values()) p.upgrades = 0;
         if (room.mode === 'battle') {
-          // escrow the stakes
-          const stakes = new Map();
-          let pot = 0;
-          for (const p of room.players.values()) {
-            const amt = Math.max(0, Math.min(p.stake || 0, coinsOf(p.account)));
-            if (amt > 0 && addCoins(p.account, -amt, 'stake')) {
-              stakes.set(p.account, (stakes.get(p.account) || 0) + amt);
-              pot += amt;
-            }
-            p.stake = 0;
-          }
-          // the house doubles the pot, but only when at least two players put coins in (no farming against a friend who stakes 0)
-          if ([...stakes.values()].filter((v) => v > 0).length >= 2) pot *= POT_MULTIPLIER;
-          room.match = { stakes, pot, active: true, buildUntil: now + BUILD_WINDOW, bought: new Map(), bonus: new Map(), treasures: new Set(), bounties: new Map(), mkills: new Map(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
+          // charge everyone the map's entry; anyone who can't pay plays for nothing (the lobby won't start like that)
+          const entry = entryOf(room);
+          const entries = new Map();
+          if (entry > 0) for (const p of room.players.values()) if (p.account && addCoins(p.account, -entry, 'entry')) entries.set(p.account, entry);
+          const prizes = entries.size ? prizesFor(entries.size, entry) : [];
+          room.match = { entry, entries, prizes, pot: entry * entries.size, out: [], calls: new Map(), active: true, buildUntil: now + BUILD_WINDOW, bought: new Map(), bonus: new Map(), treasures: new Set(), bounties: new Map(), mkills: new Map(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
           for (const p of room.players.values()) pushAccount(p);
         }
       } else if (!v && room.started && room.match?.active) {
@@ -380,14 +369,19 @@ wss.on('connection', (ws, req) => {
         broadcast(room, { t: 'bounty', id: target, total: b.total, by: client.id, amount });
         return;
       }
-      const price = CALL_PRICES[m.kind];
-      if (!price) return reply(false, 'No such call-in');
+      const base = CALL_PRICES[m.kind];
+      if (!base) return reply(false, 'No such call-in');
       if (now < match.buildUntil) return reply(false, 'Wait for the fight to start');
       const used = match.calls?.get(client.id) || 0;
       if (used >= MAX_CALLS) return reply(false, 'That’s enough call-ins for one match');
-      if (!addCoins(client.account, -price, `call:${m.kind}`)) return reply(false, 'Not enough coins');
+      // each repeat of the same call-in costs 50% more
+      const kindKey = `${client.id}:${m.kind}`;
+      const times = (match.callKinds ||= new Map()).get(kindKey) || 0;
+      const price = callPrice(base, times);
+      if (!addCoins(client.account, -price, `call:${m.kind}`)) return reply(false, `Not enough coins (${price})`);
       (match.calls ||= new Map()).set(client.id, used + 1);
-      reply(true);
+      match.callKinds.set(kindKey, times + 1);
+      send(ws, { t: 'called', rid: m.rid, ok: true, kind: m.kind, price, next: callPrice(base, times + 1) });
       pushAccount(client);
       return;
     }
@@ -396,6 +390,7 @@ wss.on('connection', (ws, req) => {
       const match = room.match;
       if (room.mode !== 'battle' || !match?.active) return;
       const by = String(m.by || '');
+      if (m.out && client.account && match.entries.has(client.account) && !match.out.includes(client.account)) match.out.push(client.account);
       if (client.account) {
         const mine = scoreOf(room, client.account);
         if (mine.d < MAX_MATCH_DEATHS) {
@@ -457,13 +452,14 @@ wss.on('connection', (ws, req) => {
       const kind = BONUS[m.kind];
       if (room.mode !== 'battle' || !match?.active || !kind || !client.account) return;
       const b = match.bonus.get(client.account) || { coins: 0, n: {} };
-      if ((b.n[m.kind] || 0) >= kind.cap || b.coins >= BONUS_CAP) return;
+      const cap = bonusCap(match.entry);
+      if ((b.n[m.kind] || 0) >= kind.cap || b.coins >= cap) return;
       if (m.kind === 'treasure') {
         const id = String(m.id);
         if (match.treasures.has(id) || match.treasures.size >= TREASURES) return;
         match.treasures.add(id);
       }
-      const add = Math.min(kind.coins + (m.kind === 'animal' && (m.big ? 1 : 0)), BONUS_CAP - b.coins);
+      const add = Math.min(kind.coins + (m.kind === 'animal' && (m.big ? 1 : 0)), cap - b.coins);
       b.coins += add;
       b.n[m.kind] = (b.n[m.kind] || 0) + 1;
       match.bonus.set(client.account, b);
@@ -475,9 +471,19 @@ wss.on('connection', (ws, req) => {
       if (!isHost || room.mode !== 'battle' || !match?.active) return;
       const key = match.players.get(String(m.id));
       if (!key) return;
-      addCoins(key, match.pot, 'pot');
       game.addWin(key);
       match.active = false;
+      // finishing places: the winner, then whoever was knocked out last, and so on
+      const order = [key];
+      for (const acc of match.entries.keys()) if (acc !== key && !match.out.includes(acc)) order.push(acc);
+      for (const acc of [...match.out].reverse()) if (acc !== key && !order.includes(acc)) order.push(acc);
+      const placings = [];
+      order.forEach((acc, i) => {
+        const prize = match.entries.has(acc) ? match.prizes[i] ?? 0 : 0;
+        if (prize > 0) addCoins(acc, prize, 'prize');
+        const peer = [...match.players].find(([, a]) => a === acc)?.[0] ?? '';
+        placings.push({ id: peer, name: nameOf(acc), place: i + 1, prize, paid: match.entries.get(acc) ?? 0 });
+      });
       const bonuses = {};
       for (const [acc, b] of match.bonus) {
         if (b.coins <= 0) continue;
@@ -492,7 +498,7 @@ wss.on('connection', (ws, req) => {
         else for (const [acc, amt] of b.from) addCoins(acc, amt, 'bounty refund');
       }
       match.bounties.clear();
-      broadcast(room, { t: 'paid', id: String(m.id), name: nameOf(key), pot: match.pot, bonus: byPeer, scores: scoresOf(room) });
+      broadcast(room, { t: 'paid', id: String(m.id), name: nameOf(key), pot: match.pot, entry: match.entry, prize: placings[0]?.prize ?? 0, placings, bonus: byPeer, scores: scoresOf(room) });
       for (const p of room.players.values()) pushAccount(p);
       return;
     }

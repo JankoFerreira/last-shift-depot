@@ -1,0 +1,53 @@
+// Battle economy: entry prices per map, prizes by place (never more than was paid in), practice
+// battles, the Season 1 fresh start, escalating call-in prices and prestige titles.
+// Pure checks against the shared rules plus the server's season reset on a copy of a database.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { BATTLE_ENTRY, bonusCap, callPrice, createApp, prizesFor } from '../server-dist/app.mjs';
+
+const results = [];
+const check = (name, ok, info = '') => {
+  results.push(ok);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info ? `  (${info})` : ''}`);
+};
+
+check('Every battle map has an entry price', ['farm', 'town', 'canyon', 'frost', 'ember'].every((f) => BATTLE_ENTRY[f] > 0), JSON.stringify(BATTLE_ENTRY));
+check('Ember Island costs 3,000 and 1st place in a 1v1 wins 6,000', BATTLE_ENTRY.ember === 3000 && prizesFor(2, 3000)[0] === 6000);
+let never = true;
+for (const f of Object.keys(BATTLE_ENTRY))
+  for (let n = 1; n <= 4; n++) {
+    const p = prizesFor(n, BATTLE_ENTRY[f]);
+    if (p.length !== n || p.reduce((a, b) => a + b, 0) > n * BATTLE_ENTRY[f]) never = false;
+  }
+check('Prizes never add up to more than everyone paid in (no farming)', never);
+check('3 players: 1st doubles, 2nd gets the entry back, 3rd gets nothing', prizesFor(3, 1000).join(',') === '2000,1000,0');
+check('4 players: 2.2× / 1.3× / 0.5× / nothing', prizesFor(4, 1000).join(',') === '2200,1300,500,0');
+check('Bonuses are capped by the entry (and 100)', bonusCap(250) === 50 && bonusCap(3000) === 100 && bonusCap(0) === 0);
+check('The same call-in costs 50% more each time in a match', [0, 1, 2].map((n) => callPrice(40, n)).join(',') === '40,60,90');
+
+// ---------------------------------------------------------------- the season reset
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-season-'));
+// an old database from before the reset (no reset flag yet)
+const db0 = new DatabaseSync(path.join(dir, 'lastshift.db'));
+db0.exec(`CREATE TABLE game_profiles (user_id TEXT PRIMARY KEY, coins INTEGER NOT NULL DEFAULT 100, wins INTEGER NOT NULL DEFAULT 0, owned TEXT NOT NULL DEFAULT '[]', equipped TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);
+  CREATE TABLE game_stats (user_id TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}');`);
+db0.prepare('INSERT INTO game_profiles VALUES (?, ?, ?, ?, ?, ?)').run('bro', 190000, 40, JSON.stringify(['wpn-arc', 'armor-plate']), JSON.stringify({ armor: 'armor-plate', fav: 'arc', mastery: { arc: 30 } }), Date.now());
+db0.prepare('INSERT INTO game_profiles VALUES (?, ?, ?, ?, ?, ?)').run('janko', 3, 12, JSON.stringify(['wpn-arc']), JSON.stringify({ fav: 'arc' }), Date.now());
+db0.prepare('INSERT INTO game_stats VALUES (?, ?)').run('bro', JSON.stringify({ kills: 99 }));
+db0.close();
+createApp(dir);
+createApp(dir); // only once
+const db = new DatabaseSync(path.join(dir, 'lastshift.db'));
+const row = (id) => db.prepare('SELECT coins, wins, owned, equipped FROM game_profiles WHERE user_id = ?').get(id);
+const bro = row('bro'), me = row('janko');
+check('The fresh start puts everyone on 1,000 coins', bro.coins === 1000 && me.coins === 1000, `bro ${bro.coins}, janko ${me.coins}`);
+check('…with nothing owned or equipped (no railgun, no armour, no mastery)', bro.owned === '[]' && bro.equipped === '{}' && me.owned === '[]');
+check('…and no wins or stats', bro.wins === 0 && db.prepare('SELECT COUNT(*) n FROM game_stats').get().n === 0);
+check('The old profiles are kept in a backup table', db.prepare("SELECT coins FROM game_profiles_s0 WHERE user_id = 'bro'").get().coins === 190000);
+check('The reset is in the coin ledger, once', db.prepare("SELECT COUNT(*) n FROM game_ledger WHERE reason = 'season reset'").get().n === 2);
+db.close();
+
+console.log(`\n${results.filter(Boolean).length}/${results.length} economy checks passed.`);
+process.exit(results.every(Boolean) ? 0 : 1);

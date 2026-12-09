@@ -458,3 +458,21 @@ kbd { font-family: var(--font); font-size: 13px; color: var(--ink); border: 1px 
 .screen.end .scoreboard { margin: 12px 0 4px; }
 .seg.tabs.stats-tabs { grid-template-columns: repeat(4, 1fr); }
 .screen.store .compare-head .close { padding: 2px 8px; }
+
+/* ---------------------------------------------------------------- battle entry and prizes */
+.seg.practice { grid-template-columns: 1fr 1fr; margin: 6px 0 8px; }
+.prizes { display: flex; gap: 14px; align-items: center; background: rgba(255, 207, 74, 0.06); border: 1px solid rgba(255, 207, 74, 0.25); border-radius: 4px; padding: 10px 12px; margin-bottom: 8px; flex-wrap: wrap; }
+.prizes .entry { font: 600 11px var(--mono, monospace); letter-spacing: 0.1em; color: #c3cad4; }
+.prizes .entry b { display: block; font-size: 22px; color: #ffcf4a; letter-spacing: 0; }
+.prizes .places { display: flex; gap: 8px; flex: 1; flex-wrap: wrap; }
+.prizes .pl { flex: 1; min-width: 80px; background: rgba(0, 0, 0, 0.3); border-radius: 3px; padding: 6px 8px; display: flex; flex-direction: column; font-family: var(--mono, monospace); }
+.prizes .pl span { font-size: 10px; letter-spacing: 0.12em; color: #8a93a0; }
+.prizes .pl b { font-size: 17px; color: #f2f4f7; }
+.prizes .pl.p1 b { color: #ffcf4a; }
+.prizes .pl em { font-style: normal; font-size: 11px; color: #8a93a0; }
+.prizes .pl em.up { color: #4dff8f; }
+.prizes .pl em.down { color: #ff6464; }
+.stk.broke b { color: #ff6464; font-size: 11px; }
+.fcard .gold { color: #ffcf4a; }
+.title-chip { display: inline-block; font: 700 9px/1 var(--mono, monospace); letter-spacing: 0.1em; text-transform: uppercase; padding: 2px 5px; margin-right: 6px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); color: #d8dde4; vertical-align: middle; }
+.title-chip.gold { background: #4a3500; color: #ffd24a; box-shadow: 0 0 8px rgba(255, 178, 26, 0.6); }
