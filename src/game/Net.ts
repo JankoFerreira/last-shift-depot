@@ -19,6 +19,7 @@ export interface Peer {
   coins?: number;
   /** signed in (can pay battle entries) */
   account?: boolean;
+  stake?: number;
   skin?: string;
   looks?: Looks | null;
 }
@@ -301,6 +302,9 @@ export class Net {
 
   setMode(mode: RoomMode, field: string, variant?: string, practice?: boolean, build?: number, bet?: number) {
     this.raw({ t: 'setmode', mode, field, variant, practice, build, bet });
+  }
+  stake(amount: number) {
+    this.raw({ t: 'stake', amount });
   }
   sponsor(target: string, on: boolean) {
     this.raw({ t: 'sponsor', target, on });

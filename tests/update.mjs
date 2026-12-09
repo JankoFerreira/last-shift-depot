@@ -122,7 +122,6 @@ try {
   const code = (await A.locator('[data-testid=room]').innerText()).trim();
   await A.click('[data-testid=room-battle]');
   await A.click('[data-testid=field-farm]');
-  await A.click('[data-testid=bet-250]');
   const B = await open(`&room=${code}`);
   await signUp(B, NB);
   await B.waitForSelector('[data-testid=join-room]');
@@ -132,10 +131,11 @@ try {
   await A.click('[data-testid=build-90]');
   await until(B, () => window.__lastShift.net.build === 90, null, 10000);
   check('The host can pick a longer build time (everyone sees it)', true);
-  // B pays A's entry
-  await B.click(`[data-testid=sponsor-${NA}]`);
-  await until(A, (n) => new RegExp(`PAID BY ${n.toUpperCase()}`).test(document.querySelector(`[data-testid=stk-${window.__lastShift.playerName}]`)?.textContent ?? document.querySelector('[data-testid=stakes]')?.textContent ?? ''), NB, 10000);
-  check('A player can pay another player’s entry (the lobby shows who pays)', true);
+  // both stake 250: the house doubles the pot to 1,000
+  await A.click('[data-testid=stake-250]');
+  await B.click('[data-testid=stake-250]');
+  await until(A, () => document.querySelector('[data-testid=pot-total]')?.getAttribute('data-pot') === '1000', null, 10000);
+  check('Each player sets their own stake; 2 stakes double the pot', true);
   const a0 = await coins(A);
   const b0 = await coins(B);
   await A.click('[data-testid=host-start]');
@@ -143,8 +143,8 @@ try {
   await until(B, () => !!window.__lastShift.battle, null, 120000);
   const aId = await st(A, () => window.__lastShift.localId);
   const bId = await st(B, () => window.__lastShift.localId);
-  await until(B, (n) => window.__lastShift.net.account.coins === n - 500, b0, 15000);
-  check('The sponsor pays both entries; the sponsored player pays nothing', (await coins(A)) === a0, `A ${a0} → ${await coins(A)}, B ${b0} → ${await coins(B)}`);
+  await until(B, (n) => window.__lastShift.net.account.coins === n - 250, b0, 15000);
+  check('Starting holds each player’s stake', (await coins(A)) === a0 - 250, `A ${a0} → ${await coins(A)}, B ${b0} → ${await coins(B)}`);
   check('The build phase lasts what the host picked', (await st(A, () => window.__lastShift.battle.buildLen)) === 90 && (await st(B, () => window.__lastShift.battle.buildT)) > 60);
 
   // build phase: a trench and barbed wire
@@ -236,8 +236,8 @@ try {
   await until(A, () => window.__lastShift.battle?.phase === 'over', null, 30000);
   await until(A, () => window.__lastShift.battle?.myPrize !== null, null, 15000);
   const prize = await st(A, () => window.__lastShift.battle.myPrize);
-  check('When the other player leaves, you win the battle and the prize', prize === 500, `prize ${prize}`);
-  check('…the player who left loses their entry', (await coins(A)) >= aBefore + 500, `A ${aBefore} → ${await coins(A)} (entry was 250, started on ${a0})`);
+  check('When the other player leaves, you win the battle and the prize', prize === 1000, `prize ${prize}`);
+  check('…the player who left loses their stake', (await coins(A)) >= aBefore + 1000, `A ${aBefore} → ${await coins(A)} (stakes were 250 each, started on ${a0})`);
   await until(A, () => window.__lastShift.state === 'victory', null, 90000);
   await A.screenshot({ path: `${SHOTS}/update-04-forfeit.png` });
 } catch (e) {

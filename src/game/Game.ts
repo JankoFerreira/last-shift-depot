@@ -132,7 +132,7 @@ export interface HudState {
   roomBuild: number;
   roomBet: number;
   roomSponsors: Record<string, string>;
-  roomPlayers: { id: string; name: string; title: string; coins: number; account: boolean; host: boolean; you: boolean }[];
+  roomPlayers: { id: string; name: string; title: string; coins: number; stake: number; account: boolean; host: boolean; you: boolean }[];
   reserve: number;
   slotKeys: string[];
   coinMsg: string;
@@ -2619,7 +2619,7 @@ export class Game {
       roomBuild: net?.build ?? 30,
       roomBet: net?.bet ?? 0,
       roomSponsors: net?.sponsors ?? {},
-      roomPlayers: net?.inRoom ? net.players.map((p) => ({ id: p.id, name: p.name, title: p.looks?.title ?? '', coins: p.coins ?? 0, account: !!p.account, host: p.id === net.hostId, you: p.id === net.id })) : [],
+      roomPlayers: net?.inRoom ? net.players.map((p) => ({ id: p.id, name: p.name, title: p.looks?.title ?? '', coins: p.coins ?? 0, stake: p.stake ?? 0, account: !!p.account, host: p.id === net.hostId, you: p.id === net.id })) : [],
       reserve: this.vm.infinite || !this.vm.isGun ? -1 : this.vm.reserve[this.vm.id],
       slotKeys: this.vm.slots.map((_, i) => String(i + 1)),
       coinMsg: this.coinMsg,
@@ -2647,6 +2647,9 @@ export class Game {
   setRoomMode(mode: 'mission' | 'battle', fieldId?: string, variant?: string, practice?: boolean, build?: number, bet?: number) {
     if (!this.net?.inRoom || !this.isHost) return;
     this.net.setMode(mode, fieldId ?? this.net.field, variant ?? this.net.variant, practice ?? this.net.practice, build ?? this.net.build, bet ?? this.net.bet);
+  }
+  setStake(n: number) {
+    this.net?.stake(n);
   }
   /** Pay (or stop paying) another player's battle entry. */
   sponsor(target: string, on: boolean) {

@@ -52,10 +52,6 @@ try {
   const code = (await A.locator('[data-testid=room]').innerText()).trim();
   await A.click('[data-testid=room-battle]');
   await A.click(`[data-testid=field-${FIELD}]`);
-  if (FIELD === 'farm') {
-    check('Outskirts Farm is free until the host puts up a bet', await A.waitForSelector('[data-testid=free-hint]', { timeout: 10000 }).then(() => true, () => false));
-    await A.click('[data-testid=bet-250]');
-  }
   check('Battle needs two players before it can start', await A.locator('[data-testid=host-start]').isDisabled());
 
   const B = await open(`&room=${code}`);
@@ -66,14 +62,18 @@ try {
   await until(B, (f) => window.__lastShift.net.mode === 'battle' && window.__lastShift.net.field === f, FIELD);
   check('The joining player sees battle mode and the chosen field', true);
 
-  await until(A, () => document.querySelector('[data-testid=prizes]')?.getAttribute('data-entry') === '250');
-  const first = await A.locator('[data-testid=prizes]').getAttribute('data-first');
-  check('The map has an entry price, and 1st place wins double', first === '500', `entry 250 · 1st ${first}`);
+  // stakes: each player puts up their own; the house doubles the pot when 2+ stake
+  await A.click('[data-testid=stake-250]');
+  await until(A, () => document.querySelector('[data-testid=pot-total]')?.getAttribute('data-pot') === '250');
+  check('One stake makes a pot that isn’t doubled yet', true);
+  await B.click('[data-testid=stake-250]');
+  await until(A, () => document.querySelector('[data-testid=pot-total]')?.getAttribute('data-pot') === '1000');
+  check('Two stakes of 250: the house doubles the pot to 1,000', true);
   await A.click('[data-testid=practice-on]');
-  await until(B, () => window.__lastShift.net.practice === true && !document.querySelector('[data-testid=prizes]'));
+  await until(B, () => window.__lastShift.net.practice === true && !document.querySelector('[data-testid=pot-total]'));
   check('The host can switch to a free practice battle', /PRACTICE/.test(await A.locator('[data-testid=host-start]').innerText()));
   await A.click('[data-testid=practice-off]');
-  await until(B, () => window.__lastShift.net.practice === false && !!document.querySelector('[data-testid=prizes]'));
+  await until(B, () => window.__lastShift.net.practice === false && !!document.querySelector('[data-testid=pot-total]'));
   await A.screenshot({ path: `${SHOTS}/battle-01-lobby.png` });
 
   // ---------------------------------------------------------------- start
@@ -81,7 +81,7 @@ try {
   await until(B, () => window.__lastShift.state === 'playing' && !!window.__lastShift.battle, null, 90000);
   await until(A, () => window.__lastShift.net.account.coins === 2750);
   await until(B, () => window.__lastShift.net.account.coins === 2750);
-  check('Starting the battle charges everyone the entry', true, 'A and B 3,000 → 2,750');
+  check('Starting the battle holds everyone’s stake', true, 'A and B 3,000 → 2,750');
   check('Both players start with only a pistol and 7 rounds', (await st(B, () => window.__lastShift.vm.slots.join(',') + ':' + window.__lastShift.vm.ammo.pistol + '/' + window.__lastShift.vm.reserve.pistol)) === 'pistol:7/0');
   // ---------------------------------------------------------------- build phase (stage 2)
   check('The match opens with the 30-second build phase', (await st(A, () => window.__lastShift.battle.phase)) === 'build' && (await A.locator('[data-testid=build]').count()) === 1);
@@ -393,10 +393,10 @@ try {
   await until(B, () => window.__lastShift.battle.eliminated);
   await until(A, () => window.__lastShift.battle.phase === 'over');
   check('Losing the last life eliminates you and ends a 2-player match', true);
-  await until(A, (n) => window.__lastShift.net.account.coins === n, 3227 + bonusA, 15000);
-  check('1st place wins double the entry, plus their bonus', true, `A 2,727 left after the shop + 500 prize + ${bonusA} bonus = ${3227 + bonusA}`);
+  await until(A, (n) => window.__lastShift.net.account.coins === n, 3727 + bonusA, 15000);
+  check('The winner takes the doubled pot, plus their bonus', true, `A 2,727 left after the shop + 1,000 pot + ${bonusA} bonus = ${3727 + bonusA}`);
   await until(B, (n) => window.__lastShift.net.account.coins === n, 2750 + bonusB, 15000);
-  check('2nd of 2 loses the entry but keeps their bonus', true, `B: 2,750 + ${bonusB}`);
+  check('The loser loses their stake but keeps their bonus', true, `B: 2,750 + ${bonusB}`);
   await until(A, () => window.__lastShift.state === 'victory', null, 90000);
   await until(B, () => window.__lastShift.state === 'gameover', null, 90000);
   await sleep(500);

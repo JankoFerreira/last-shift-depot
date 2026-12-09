@@ -5,7 +5,7 @@ import { PRIMARIES, STORE_GUNS, WEAPONS, WeaponId } from './game/weapons';
 import { ARENAS } from './game/arenas';
 import { Quality } from './game/settings';
 import { FIELD_INFO } from './game/battle/fields';
-import { BATTLE_ENTRY, BET_MAPS, BET_OPTIONS, BUILD_TIMES, TITLES, prizesFor } from './game/extras';
+import { BUILD_TIMES, TITLES, prizesFor } from './game/extras';
 import { AccountMenu, LoginScreen, useAuth } from './auth';
 import { StoreScreen } from './StoreScreen';
 import { Scoreboard, StatsScreen } from './StatsScreen';
@@ -314,7 +314,11 @@ export default function App() {
   // battle entry: every map has a price; prizes by finishing place, never more than everyone paid in
   const entry = hud?.roomPractice ? 0 : (hud?.roomEntry ?? 0);
   const entrants = hud?.roomPlayers.length ?? 0;
-  const betMap = BET_MAPS.includes(hud?.roomField ?? '');
+  // stakes: everyone puts up what they like; the winner takes the pot, doubled when 2+ players stake
+  const [stakeIn, setStakeIn] = useState('0');
+  const staked = hud?.roomPlayers.filter((p) => p.stake > 0).length ?? 0;
+  const pot = (hud?.roomPlayers.reduce((a, p) => a + p.stake, 0) ?? 0) * (staked >= 2 ? 2 : 1);
+  const myRow = hud?.roomPlayers.find((p) => p.you);
   const prizes = entry > 0 ? prizesFor(entrants, entry, hud?.roomField) : [];
   // who pays for whom: a sponsor pays their own entry plus everyone they cover
   const sponsors = hud?.roomSponsors ?? {};
@@ -674,7 +678,7 @@ export default function App() {
                         <button key={f.id} className={`fcard ${hud.roomField === f.id ? 'sel' : ''}`} data-testid={`field-${f.id}`} disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', f.id)}>
                           <b>{f.name}</b>
                           <small>
-                            {f.size} · <span className="gold">{BET_MAPS.includes(f.id) ? 'FREE · BET UP TO ◉ 500' : `◉ ${fmt(BATTLE_ENTRY[f.id] ?? 0)}`}</span>
+                            {f.size} · <span className="gold">FREE · STAKES</span>
                           </small>
                           <span>{f.blurb}</span>
                         </button>
@@ -699,19 +703,6 @@ export default function App() {
                         </button>
                       ))}
                     </div>
-                    {betMap && !hud.roomPractice && (
-                      <>
-                        <div className="section-label">BET{hud.isHost ? '' : ' · SET BY HOST'} · FREE TO PLAY, THE WINNER DOUBLES THE BET</div>
-                        <div className="seg bets">
-                          {BET_OPTIONS.map((b) => (
-                            <button key={b} className={hud.roomBet === b ? 'sel' : ''} data-testid={`bet-${b}`} disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', hud.roomField, hud.roomVariant, hud.roomPractice, hud.roomBuild, b)}>
-                              {b ? `◉ ${fmt(b)}` : 'FREE'}
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                    <div className="section-label">ENTRY · PAID ONCE, THE MAP BREAKS ARE FREE</div>
                     <div className="seg practice">
                       <button className={!hud.roomPractice ? 'sel' : ''} data-testid="practice-off" disabled={!hud.isHost} onClick={() => g().setRoomMode('battle', hud.roomField, hud.roomVariant, false)}>
                         PLAY FOR COINS
@@ -720,27 +711,32 @@ export default function App() {
                         PRACTICE · FREE, NO PRIZES
                       </button>
                     </div>
-                    {entry > 0 ? (
-                      <div className="prizes" data-testid="prizes" data-entry={entry} data-first={prizes[0]}>
-                        <div className="entry">
-                          ENTRY <b>◉ {fmt(entry)}</b> each
+                    {!hud.roomPractice ? (
+                      <>
+                        <div className="section-label">STAKES · WINNER TAKES THE POT · DOUBLED WHEN 2+ PLAYERS STAKE</div>
+                        {myRow && (
+                          <div className="lobby-row">
+                            <span className="dim">Your stake</span>
+                            <input className="code stake" data-testid="stake" value={stakeIn} onChange={(e) => setStakeIn(e.target.value.replace(/\D/g, '').slice(0, 7))} onBlur={() => g().setStake(Number(stakeIn) || 0)} onKeyDown={(e) => e.key === 'Enter' && g().setStake(Number(stakeIn) || 0)} />
+                            {[0, 100, 250, 500].map((n) => (
+                              <button key={n} data-testid={`stake-${n}`} onClick={() => { setStakeIn(String(n)); g().setStake(n); }}>
+                                {n}
+                              </button>
+                            ))}
+                            <button data-testid="stake-all" onClick={() => { setStakeIn(String(myRow.coins)); g().setStake(myRow.coins); }}>
+                              ALL IN
+                            </button>
+                          </div>
+                        )}
+                        <div className="pot big" data-testid="pot-total" data-pot={pot}>
+                          POT <b>◉ {fmt(pot)}</b>{staked >= 2 ? ' · doubled by the house' : staked === 1 ? ' · doubles when a second player stakes' : ''}
                         </div>
-                        <div className="places">
-                          {prizes.map((p, i) => (
-                            <div key={i} className={`pl p${i + 1}`}>
-                              <span>{i === 0 ? '1ST' : i === 1 ? '2ND' : i === 2 ? '3RD' : `${i + 1}TH`}</span>
-                              <b>{p > 0 ? fmt(p) : '–'}</b>
-                              <em className={p - entry > 0 ? 'up' : p - entry < 0 ? 'down' : ''}>{p - entry > 0 ? `+${fmt(p - entry)}` : p - entry < 0 ? fmt(p - entry) : 'money back'}</em>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
+                      </>
                     ) : (
-                      <div className="hint" data-testid="free-hint">{betMap && !hud.roomPractice ? 'Free battle: nobody pays and nobody wins coins. Pick a bet above to play for coins.' : 'Practice battle: nobody pays, nobody wins coins, and there are no bonuses.'}</div>
+                      <div className="hint" data-testid="free-hint">Practice battle: nobody pays, nobody wins coins, and there are no bonuses.</div>
                     )}
                     <div className="stakes" data-testid="stakes">
                       {hud.roomPlayers.map((p) => {
-                        const payer = sponsors[p.id] ? hud.roomPlayers.find((q) => q.id === sponsors[p.id]) : null;
                         const mine = sponsors[p.id] === hud.myId;
                         const me = hud.roomPlayers.find((q) => q.you);
                         return (
@@ -751,7 +747,7 @@ export default function App() {
                               {p.name}
                             </span>
                             <small>{fmt(p.coins)} coins</small>
-                            <b>{entry > 0 ? (canPlay(p) ? (payer ? `PAID BY ${payer.you ? 'YOU' : payer.name.toUpperCase()}` : 'IN') : 'CAN’T AFFORD') : 'FREE'}</b>
+                            <b data-testid={`stake-of-${p.name}`}>{hud.roomPractice ? 'FREE' : `◉ ${fmt(p.stake)}`}</b>
                             {entry > 0 && !p.you && p.account && me?.account && (
                               <button className={`sponsor ${mine ? 'on' : ''}`} data-testid={`sponsor-${p.name}`} onClick={() => g().sponsor(p.id, !mine)}>
                                 {mine ? 'STOP PAYING' : `PAY ENTRY · ◉ ${fmt(entry)}`}
@@ -762,7 +758,7 @@ export default function App() {
                       })}
                     </div>
                     <div className="pot" data-testid="pot">
-                      3 lives each · respawn with a pistol and 7 rounds · bonuses up to {entry > 0 ? Math.min(100, Math.round(entry * 0.2)) : 0} coins
+                      3 lives each · respawn with a pistol and 7 rounds · bonuses when you stake (up to 100 coins)
                     </div>
                   </>
                 )}

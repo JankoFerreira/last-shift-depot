@@ -133,7 +133,7 @@ function send(ws, msg) {
 }
 
 function roster(room) {
-  return [...room.players.values()].map((p) => ({ id: p.id, name: p.name, coins: coinsOf(p.account), account: !!p.account, skin: p.skin || '', looks: p.looks || null }));
+  return [...room.players.values()].map((p) => ({ id: p.id, name: p.name, coins: coinsOf(p.account), stake: p.stake || 0, account: !!p.account, skin: p.skin || '', looks: p.looks || null }));
 }
 
 function roomInfo(room) {
@@ -152,7 +152,7 @@ function pushAccount(client) {
 
 /** What this room's battle costs to enter. */
 function entryOf(room) {
-  return room.mode === 'battle' && !room.practice ? entryFor(room.field, room.bet || 0) : 0;
+  return 0; // no entry fees: players stake what they like
 }
 /** Give every entry back (match cancelled). */
 function refund(room) {
@@ -338,6 +338,13 @@ wss.on('connection', (ws, req) => {
       broadcast(room, roomInfo(room));
       return;
     }
+    if (m.t === 'stake') {
+      // each player puts up their own stake (0 up to all their coins)
+      if (room.started || !client.account) return;
+      client.stake = Math.max(0, Math.min(coinsOf(client.account), Math.floor(Number(m.amount) || 0)));
+      broadcast(room, roomInfo(room));
+      return;
+    }
     if (m.t === 'sponsor') {
       // pay another player's battle entry (in the lobby)
       if (room.started || room.mode !== 'battle' || !client.account) return;
@@ -358,23 +365,29 @@ wss.on('connection', (ws, req) => {
         room.rewarded = new Set();
         for (const p of room.players.values()) p.upgrades = 0;
         if (room.mode === 'battle') {
-          // charge everyone the map's entry; anyone who can't pay plays for nothing (the lobby won't start like that)
-          const entry = entryOf(room);
+          // stakes, as in the beginning: everyone puts up what they like, the winner takes the pot,
+          // and the house doubles the pot when at least two players staked something
           const entries = new Map();
           const paidBy = new Map();
-          if (entry > 0)
+          let pot = 0;
+          let top = 0;
+          let stakers = 0;
+          if (!room.practice)
             for (const p of room.players.values()) {
               if (!p.account) continue;
-              // someone else is paying this player's entry?
-              const payer = room.players.get(room.sponsors?.get(p.id) ?? '');
-              if (payer?.account && payer.id !== p.id && addCoins(payer.account, -entry, `entry for ${nameOf(p.account)}`)) {
-                entries.set(p.account, entry);
-                paidBy.set(p.account, payer.account);
-              } else if (addCoins(p.account, -entry, 'entry')) entries.set(p.account, entry);
+              const amt = Math.max(0, Math.min(p.stake || 0, coinsOf(p.account)));
+              if (amt > 0 && !addCoins(p.account, -amt, 'stake')) continue;
+              entries.set(p.account, amt);
+              pot += amt;
+              top = Math.max(top, amt);
+              if (amt > 0) stakers++;
             }
+          for (const p of room.players.values()) p.stake = 0;
+          if (stakers >= 2) pot *= 2;
+          const entry = top;
           room.sponsors?.clear();
-          const prizes = entries.size ? prizesFor(entries.size, entry, room.field) : [];
-          room.match = { entry, entries, paidBy, prizes, pot: entry * entries.size, out: [], calls: new Map(), active: true, buildUntil: now + (room.build || 30) * 1000 + LOAD_GRACE, bought: new Map(), bonus: new Map(), treasures: new Set(), bounties: new Map(), mkills: new Map(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
+          const prizes = [pot];
+          room.match = { entry, entries, paidBy, prizes, pot, out: [], calls: new Map(), active: true, buildUntil: now + (room.build || 30) * 1000 + LOAD_GRACE, bought: new Map(), bonus: new Map(), treasures: new Set(), bounties: new Map(), mkills: new Map(), players: new Map([...room.players.values()].map((p) => [p.id, p.account])) };
           for (const p of room.players.values()) pushAccount(p);
         }
       } else if (!v && room.started && room.match?.active) {
