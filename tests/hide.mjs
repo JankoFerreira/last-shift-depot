@@ -161,8 +161,9 @@ try {
   await B.screenshot({ path: `${SHOTS}/hide-04-hole-seen.png` });
   await A.screenshot({ path: `${SHOTS}/hide-05-hole-view.png` });
   // hiding puts you on everyone's map
-  const onMap = await st(B, (id) => { const r = window.__lastShift.remotes.get(id); return r.alive && r.lives > 0 && !!r.hiding && !r.ghost; }, aId);
-  check('Someone hiding shows on everyone’s map', onMap);
+  const onMap = (uav) => st(B, ([id, uav]) => { const r = window.__lastShift.remotes.get(id); return r.alive && r.lives > 0 && !r.ghost && (!r.hiding || uav > 0); }, [aId, uav]);
+  check('Someone hiding is off the map', !(await onMap(0)));
+  check('…until another player runs a UAV scan', await onMap(20));
   // a body shot only hits what pokes out: B shoots at A's chest from the side
   await A.keyboard.press('Space');
   await until(A, () => window.__lastShift.battle.hiding.mode === '', null, 40000);

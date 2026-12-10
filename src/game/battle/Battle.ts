@@ -1266,10 +1266,10 @@ export class Battle {
     const players: MapPlayer[] = [];
     const meAlive = !g.dead;
     if (this.mapMode !== 'traps' && meAlive) players.push({ x: g.player.pos.x, z: g.player.pos.z, yaw: g.player.yaw, name: g.playerName, color: '#ffb21a', me: true });
-    // anyone in a foxhole or up a tree shows on everyone's map (M or the radar); everyone else only on the
-    // radar. A Ghost call-in keeps you off the map for 40 s.
-    if (this.mapMode === 'radar' || this.mapMode === 'self')
-      for (const r of g.remotes.values()) if (r.alive && r.lives > 0 && !r.ghost && (r.hiding || this.mapMode === 'radar')) players.push({ x: r.pos.x, z: r.pos.z, yaw: r.yaw, name: r.name, color: '#' + r.color.toString(16).padStart(6, '0'), me: false });
+    // the radar shows everyone except players in a foxhole or up a tree; only a UAV scan finds those.
+    // A Ghost call-in keeps you off the map for 40 s.
+    if (this.mapMode === 'radar')
+      for (const r of g.remotes.values()) if (r.alive && r.lives > 0 && !r.ghost && (!r.hiding || this.calls.uavT > 0)) players.push({ x: r.pos.x, z: r.pos.z, yaw: r.yaw, name: r.name, color: '#' + r.color.toString(16).padStart(6, '0'), me: false });
     this.mapView.draw(canvas, this.placeables.list, players, {
       traps: this.mapMode === 'traps' ? 'all' : 'mine',
       me: this.me,
